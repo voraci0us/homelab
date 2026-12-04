@@ -1,0 +1,23 @@
+# --- Public edge ---
+public_domain: jellyfin.voraci0.us
+# Email for Let's Encrypt expiry notices (optional but recommended)
+acme_email: ""
+
+# --- Tailnet / upstream ---
+# Where Jellyfin lives on the tailnet. MagicDNS name of the homelab node ("linus")
+# works as long as MagicDNS is enabled; otherwise use its 100.x.y.z address.
+jellyfin_upstream: linus:8096
+
+# Auth key is read from the environment at run time so it never lands in git:
+#   export TAILSCALE_AUTHKEY=tskey-auth-...
+tailscale_authkey: "{{ lookup('ansible.builtin.env', 'TAILSCALE_AUTHKEY') }}"
+tailscale_hostname: lucy
+# e.g. ["tag:edge"] - the key must be allowed to use these tags. Empty = none.
+tailscale_tags: []
+# Tailscale only publishes apt repos for codenames it knows about. If the
+# repo for this release doesn't exist yet, fall back to this one.
+tailscale_apt_fallback_codename: resolute
+
+# --- Hardening ---
+# Only flip to true once you've confirmed key-based login works.
+ssh_disable_password_auth: false

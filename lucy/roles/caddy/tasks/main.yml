@@ -1,0 +1,19 @@
+---
+- name: Install Caddy
+  ansible.builtin.apt:
+    name: caddy
+    state: present
+
+- name: Deploy Caddyfile
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: /etc/caddy/Caddyfile
+    mode: "0644"
+    validate: caddy validate --config %s --adapter caddyfile
+  notify: Reload caddy
+
+- name: Enable and start Caddy
+  ansible.builtin.service:
+    name: caddy
+    state: started
+    enabled: true

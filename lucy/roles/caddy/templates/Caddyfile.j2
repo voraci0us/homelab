@@ -1,0 +1,12 @@
+{
+{% if acme_email %}
+	email {{ acme_email }}
+{% endif %}
+}
+
+{{ public_domain }} {
+	reverse_proxy {{ jellyfin_upstream }} {
+		# Don't buffer video; stream straight through
+		flush_interval -1
+	}
+}

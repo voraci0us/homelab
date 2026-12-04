@@ -1,0 +1,8 @@
+---
+- name: Configure lucy (public edge for Jellyfin)
+  hosts: edge
+  become: true
+  roles:
+    - base
+    - tailscale
+    - caddy

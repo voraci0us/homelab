@@ -1,0 +1,7 @@
+all:
+  children:
+    edge:
+      hosts:
+        lucy:
+          ansible_host: 45.32.84.105
+          ansible_user: root

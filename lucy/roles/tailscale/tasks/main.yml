@@ -1,0 +1,59 @@
+---
+- name: Pick apt codename for Tailscale repo
+  ansible.builtin.uri:
+    url: "https://pkgs.tailscale.com/stable/ubuntu/{{ ansible_facts['distribution_release'] }}.noarmor.gpg"
+    method: HEAD
+    status_code: [200, 404]
+  register: ts_repo_probe
+  check_mode: false
+
+- name: Set Tailscale codename
+  ansible.builtin.set_fact:
+    ts_codename: >-
+      {{ ansible_facts['distribution_release'] if ts_repo_probe.status == 200
+         else tailscale_apt_fallback_codename }}
+
+- name: Install Tailscale signing key
+  ansible.builtin.get_url:
+    url: "https://pkgs.tailscale.com/stable/ubuntu/{{ ts_codename }}.noarmor.gpg"
+    dest: /usr/share/keyrings/tailscale-archive-keyring.gpg
+    mode: "0644"
+
+- name: Add Tailscale apt repo
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/ubuntu {{ ts_codename }} main"
+    filename: tailscale
+    state: present
+
+- name: Install Tailscale
+  ansible.builtin.apt:
+    name: tailscale
+    state: present
+    update_cache: true
+
+- name: Enable tailscaled
+  ansible.builtin.service:
+    name: tailscaled
+    state: started
+    enabled: true
+
+- name: Check tailnet state
+  ansible.builtin.command: tailscale status --json
+  register: ts_status
+  changed_when: false
+  failed_when: false
+
+- name: Fail early if auth is needed but no key was provided
+  ansible.builtin.assert:
+    that: tailscale_authkey | length > 0
+    fail_msg: "Node isn't on the tailnet yet; export TAILSCALE_AUTHKEY first."
+  when: (ts_status.stdout | from_json).BackendState | default('') != 'Running'
+
+- name: Join the tailnet
+  ansible.builtin.command:
+    argv: >-
+      {{ ['tailscale', 'up', '--auth-key=' ~ tailscale_authkey,
+          '--hostname=' ~ tailscale_hostname]
+         + (['--advertise-tags=' ~ (tailscale_tags | join(','))] if tailscale_tags else []) }}
+  when: (ts_status.stdout | from_json).BackendState | default('') != 'Running'
+  no_log: true
