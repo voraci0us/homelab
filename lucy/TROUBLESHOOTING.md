@@ -288,14 +288,44 @@ requires a traces-capable destination for `applicationObservability`; the OTLP d
 `traces.enabled: false`. Fix options (pending user decision): set `traces.enabled: true` on the OTLP
 destination, or set `applicationObservability.enabled: false`; and pin the chart version.
 
-Gaps / proposals:
-1. lucy ships nothing to Grafana Cloud (needs a push token from the user): Alloy on lucy for node
-   metrics, Caddy access log -> Loki, journald.
-2. Nobody records path health over time: add a probe timer on lucy (every 10 s) logging tailnet rtt
-   to linus, raw ICMP to linus public IP, to 1.1.1.1, tailscale direct/relay, TCP rtt/retrans for
-   :443 and :30831 sockets. Works without Grafana; with Grafana it becomes a graph.
-3. Jellyfin's ffmpeg transcode logs live as files in the pod's /config/log and are rotated; they
-   are not in Loki. Extend retention or ship them.
+Gaps / proposals (status as of 2026-12-05):
+1. ~~lucy ships nothing to Grafana Cloud~~ DONE: `roles/alloy` (tag `alloy`) ships Caddy access log, probe
+   log, journald and node metrics, labelled `host=lucy`. Token comes from `GRAFANA_CLOUD_TOKEN`
+   (access policy `lucy-alloy`, scopes logs:write + metrics:write; kept in git-ignored `secrets/lucy_alloy`).
+2. ~~Nobody records path health over time~~ DONE: probe role, now graphed.
+3. ~~ffmpeg logs not in Loki~~ DONE: `ffmpeg-logs` sidecar in the Jellyfin pod tails `/config/log/FFmpeg.*.log`
+   to stdout (`job="jellyfin/ffmpeg-logs"`, each line prefixed with the log file name).
+4. DONE: Jellyfin `/metrics` (EnableMetrics=true in `/config/config/system.xml`, a PVC setting that is NOT in
+   git; backup at `system.xml.bak-metrics`) scraped via pod annotations. Caddy returns 404 for `/metrics`
+   because the endpoint is unauthenticated.
+5. DONE: fail2ban on lucy bans clients requesting `/.git`, `/.svn`, `/.env*` (7 days, first hit).
+6. DONE: dashboard "Jellyfin health" (uid `jellyfin-health`), source in `lucy/dashboards/jellyfin-health.json`.
+
+## Monitoring roadmap: not collected yet (ranked)
+
+What Jellyfin's built-in `/metrics` gives us: .NET runtime/process stats and HTTP request counts/latency.
+It has NO sessions, direct-play vs transcode, or bitrate.
+
+0. **SECURITY: Caddy logs the full URI including `ApiKey=` (a per-session access token) and `DeviceId`.** These are
+   in `/var/log/caddy/access.log` and in Grafana Cloud Loki. Fix: strip/redact the query string in Caddy's log
+   (`log { format filter { request>uri query { replace ApiKey REDACTED ... } } }`) and/or a `stage.replace` in
+   Alloy; consider rotating Jellyfin sessions. Do this before widening log retention or sharing the stack.
+1. **Alerts** (none exist): probe `tailnet_rtt_ms` > 300 ms for 2 min; Caddy 5xx > 0 over 5 min; ffmpeg speed < 1x for
+   2 min; probe log silent for 2 min (lucy or Alloy down); Jellyfin pod restarts; `up{job="jellyfin"}` == 0.
+2. **Playback / transcode visibility**: active sessions, direct-play vs transcode, bitrate, client. Either a
+   Jellyfin Prometheus exporter polling the API with a read-only API key, or derive from ffmpeg + Caddy logs.
+3. **linus `tailscaled`** (prime suspect for the freezes): `tailscale metrics` / `tailscale status` (direct vs relay,
+   DERP region), tailscaled journal, its CPU and socket buffer drops. Ship via node-exporter textfile or Alloy.
+4. **GPU** (Radeon 890M, VAAPI): utilisation, VRAM, encode engine load; the `scale_vaapi` errors are only visible in
+   ffmpeg logs. Needs `amdgpu_top`/textfile exporter; node-exporter does not cover AMD GPU.
+5. **Disk / ZFS**: pool health and capacity (`/tank/media`), config + cache PVC usage, transcode cache size.
+6. **Jellyfin application log** (`/config/log/log_*.log`): pod stdout covers most of it; confirm nothing is missed,
+   and check what the sidecar does when `/config/log` is empty on a fresh PVC.
+7. **Client-side view**: Caddy `duration` mixes slow clients with slow upstream. Add upstream response time
+   (`upstream_response_time` equivalent via Caddy `reverse_proxy` metrics / `servers { metrics }`).
+8. **lucy health**: Alloy self-metrics (dropped samples, WAL), fail2ban ban counts (textfile), cert expiry, ufw drops.
+9. **Retention**: Grafana Cloud free tier limits (logs 14 d, metrics 14 d, 50 GB logs/month). Check usage before adding
+   high-volume sources; ffmpeg logs are about 20 MB per hour of heavy transcoding.
 
 ## KEY FINDING: the latency is inside the Tailscale tunnel, not the internet path
 
