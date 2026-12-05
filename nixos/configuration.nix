@@ -9,7 +9,12 @@
     [ # Include the results of the hardware scan.
       /etc/nixos/hardware-configuration.nix
       (fetchTarball "https://github.com/nix-community/nixos-vscode-server/tarball/master")
-      "${fetchTarball "https://github.com/Mic92/sops-nix/archive/master.tar.gz"}/modules/sops"
+      "${fetchTarball {
+        # Pinned: the last sops-nix revision whose go.mod needs Go 1.25 (nixos-25.11 ships 1.25.x).
+        # The next commit (16954c1) bumps to Go 1.26 and breaks sops-install-secrets on this channel.
+        url = "https://github.com/Mic92/sops-nix/archive/13616fff713a9f94055c66f15687ebdc17a335df.tar.gz";
+        sha256 = "1b6qa0qgyfnz76llc7xpnxhxyvnn7v9hgm1kb1bjq9bldwyqqsz0";
+      }}/modules/sops"
     ];
 
   # Bootloader.
