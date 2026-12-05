@@ -1,0 +1,7 @@
+[Unit]
+Description=lucy path-health probe
+After=tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lucy-probe.sh

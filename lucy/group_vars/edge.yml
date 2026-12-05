@@ -32,3 +32,9 @@ tailscale_apt_fallback_codename: resolute
 # --- Hardening ---
 # Only flip to true once you've confirmed key-based login works.
 ssh_disable_password_auth: false
+
+# --- Path-health probe (logs one JSON line per interval; see roles/probe) ---
+probe_peer: linus              # tailnet hostname of the Jellyfin host
+probe_upstream_port: 30831     # keep in sync with jellyfin_upstream
+probe_interval_s: 10
+probe_log: /var/log/lucy-probe/probe.log

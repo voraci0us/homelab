@@ -6,3 +6,4 @@
     - base
     - tailscale
     - caddy
+    - probe

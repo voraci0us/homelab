@@ -1,0 +1,10 @@
+[Unit]
+Description=Run lucy path-health probe every {{ probe_interval_s }}s
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec={{ probe_interval_s }}s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,42 @@
+#!/bin/bash
+# Path-health probe. One JSON line per run -> {{ probe_log }}.
+# Goal: be able to look back after a stream problem and see which hop was bad.
+set -u
+PEER="{{ probe_peer }}"
+now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+# tailnet ping to linus (path = direct | derp | none)
+tp=$(timeout 5 tailscale ping -c 1 --timeout 3s "$PEER" 2>&1 | tail -1)
+ts_ms=null; ts_path=none
+if [[ "$tp" =~ in\ ([0-9.]+)(ms|s)$ ]]; then
+  v=${BASH_REMATCH[1]}; u=${BASH_REMATCH[2]}
+  ts_ms=$(awk -v v="$v" -v u="$u" 'BEGIN{ if(u=="s") v*=1000; printf "%.1f", v }')
+  [[ "$tp" == *DERP* ]] && ts_path=derp || ts_path=direct
+fi
+
+# raw ICMP to linus's current public address, and to 1.1.1.1 as a control
+peer_pub=$(tailscale status --json 2>/dev/null | jq -r --arg h "$PEER" '[.Peer[]|select(.HostName==$h)|.CurAddr][0] // empty' | sed 's/:[0-9]*$//')
+icmp(){ ping -c 1 -W 2 "$1" 2>/dev/null | grep -oE 'time=[0-9.]+' | cut -d= -f2; }
+raw_ms=null; [[ -n "$peer_pub" ]] && { r=$(icmp "$peer_pub"); [[ -n "$r" ]] && raw_ms=$r; }
+ctl_ms=null; r=$(icmp 1.1.1.1); [[ -n "$r" ]] && ctl_ms=$r
+
+# TCP health on the two legs: phone<-lucy (443) and lucy->linus ({{ probe_upstream_port }})
+leg(){ ss -tiH state established "$1" 2>/dev/null | awk '
+  /rtt:/ { match($0,/rtt:[0-9.]+/); r=substr($0,RSTART+4,RLENGTH-4); if(r+0>mx)mx=r+0; n++; sum+=r }
+  /retrans:/ { match($0,/retrans:[0-9]+\/[0-9]+/); split(substr($0,RSTART+8,RLENGTH-8),a,"/"); rt+=a[2] }
+  END { printf "%d %.0f %.0f %d", n+0, (n?sum/n:0), mx+0, rt+0 }'; }
+read c_n c_avg c_max c_rt < <(leg "( sport = :443 )")
+read u_n u_avg u_max u_rt < <(leg "( dport = :{{ probe_upstream_port }} )")
+
+read l1 _ < /proc/loadavg
+retrans_total=$(awk '/^Tcp:/ && !h {h=1; next} /^Tcp:/ {print $13}' /proc/net/snmp)
+
+jq -nc --arg ts "$now" --arg path "$ts_path" \
+  --argjson tailnet_ms "$ts_ms" --argjson raw_ms "$raw_ms" --argjson ctl_ms "$ctl_ms" \
+  --argjson c_n "$c_n" --argjson c_avg "$c_avg" --argjson c_max "$c_max" --argjson c_rt "$c_rt" \
+  --argjson u_n "$u_n" --argjson u_avg "$u_avg" --argjson u_max "$u_max" --argjson u_rt "$u_rt" \
+  --argjson load1 "$l1" --argjson tcp_retrans_total "${retrans_total:-0}" \
+  '{ts:$ts, tailnet_path:$path, tailnet_rtt_ms:$tailnet_ms, raw_rtt_linus_ms:$raw_ms, ctl_rtt_1111_ms:$ctl_ms,
+    client_conns:$c_n, client_rtt_avg_ms:$c_avg, client_rtt_max_ms:$c_max, client_retrans:$c_rt,
+    upstream_conns:$u_n, upstream_rtt_avg_ms:$u_avg, upstream_rtt_max_ms:$u_max, upstream_retrans:$u_rt,
+    load1:$load1, tcp_retrans_total:$tcp_retrans_total}' >> {{ probe_log }}

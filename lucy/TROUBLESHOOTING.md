@@ -233,8 +233,13 @@ Done:
   breaking the caddy service; the role now pre-creates it as caddy:caddy 0640. Also a failed handler
   is not re-run on the next play, so a failed reload needs a manual `systemctl reload caddy`.
 
-Already existing (verified from `fluxcd/grafana-k8s-monitoring`): Grafana Cloud receives cluster
-metrics (node CPU/network), pod logs (Jellyfin stdout) and node logs from linus.
+**CORRECTION (earlier text here claimed Grafana Cloud was already receiving linus metrics/logs; that
+was inferred from the config file and was wrong).** Checked live: HelmRelease
+`grafana/grafana-k8s-monitoring` is `Ready=False / InstallFailed`, namespace has **no pods**, so
+nothing is shipped. Cause: the chart range `>=3.0.0 <4.0.0` now resolves to 3.8.13, whose validation
+requires a traces-capable destination for `applicationObservability`; the OTLP destination has
+`traces.enabled: false`. Fix options (pending user decision): set `traces.enabled: true` on the OTLP
+destination, or set `applicationObservability.enabled: false`; and pin the chart version.
 
 Gaps / proposals:
 1. lucy ships nothing to Grafana Cloud (needs a push token from the user): Alloy on lucy for node
@@ -244,6 +249,37 @@ Gaps / proposals:
    :443 and :30831 sockets. Works without Grafana; with Grafana it becomes a graph.
 3. Jellyfin's ffmpeg transcode logs live as files in the pod's /config/log and are rotated; they
    are not in Loki. Extend retention or ship them.
+
+## KEY FINDING: the latency is inside the Tailscale tunnel, not the internet path
+
+Source: new `lucy-probe` (roles/probe), first 8 samples ~00:51-00:52 UTC, taken with **no phone
+connected** (`client_conns` = 0; two idle Caddy->Jellyfin upstream connections):
+
+| lucy -> linus path | RTT |
+|---|---|
+| raw ICMP to linus's public IP | 9.1-9.6 ms (steady) |
+| control ICMP to 1.1.1.1 | 1-2 ms |
+| **tailnet (tailscale ping, path = direct)** | **201-1575 ms (erratic)** |
+| TCP rtt of Caddy->Jellyfin upstream conns | 317-695 ms, retrans 10-11 |
+
+- **H5 (ISP/uplink queueing) is refuted** for the lucy->linus direction: the underlay is healthy.
+- Earlier "idle tailnet latency is fine (12-100 ms)" readings were therefore not always true: the
+  tunnel is intermittently slow even when idle. (Earlier linus->lucy raw ICMP readings of 260-716 ms
+  were a different direction/time; unexplained, and the probe now logs this continuously.)
+- Checked, nothing found: no UDP rcvbuf/sndbuf errors on either end; tailscaled CPU low on lucy
+  (2.3%, 1 vCPU, steal 0); no drops on lucy's tailscale0.
+- Observed, unproven candidates:
+  1. **Version skew:** lucy runs Tailscale 1.106.4, linus 1.90.9 (NixOS).
+  2. linus `tailscale0` TX **dropped 216** packets (of ~1.97 M): small but non-zero.
+  3. Both ends MTU 1280 (normal for Tailscale).
+  4. linus tailscaled process could not be seen with `ps -C tailscaled` (NixOS wrapper name);
+     its CPU was not measured.
+- **Next experiment (one variable):** compare, at the same instants, plain ICMP *through* the tunnel
+  (`ping 100.x` linus tailnet IP) vs disco `tailscale ping` vs raw, from both ends; then upgrade
+  Tailscale on linus (NixOS `services.tailscale.package`/channel; user's host config) and compare the
+  probe log before/after.
+- H6 (HTTP/3 phone cancels) was **deferred**, not disproven: the tunnel problem exists with no client
+  attached, so it is the bigger lead. Do the h3 A/B afterwards.
 
 ## Methodology rules for the next session
 
