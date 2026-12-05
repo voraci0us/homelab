@@ -50,7 +50,7 @@ spec:
               logs:
                 enabled: true
               traces:
-                enabled: false
+                enabled: true
         clusterMetrics:
             enabled: true
             kepler:
@@ -217,8 +217,8 @@ spec:
                     username: "1610725"
                     password: ENC[AES256_GCM,data:eqI6Ayb0qVYnMU/a9DgTbDWiFbbKutXYJdMlS9vmVlRLRFf6BVj4j53DZqT1vldPdnPQ7/Ojwce/KksiqdSVdSq/k2poxvbLiJCZEAhciZhirmIOm2gjHJnV4buhVW8XPUYJuwZb3fdwEXbjGKFjW5rHr3UjMGGrISJkZjXGyeVy5qJaft4ArhC7cj68ory00JbBDvw4TMBGazptJWU5yQ==,iv:XeO2YXB3IyE9/HfDUEG0RzPljdyHUWqtQctuYUPzml8=,tag:kCcOs5fSYhPUfaTty6Pogw==,type:str]
 sops:
-    lastmodified: "2026-12-05T17:49:06Z"
-    mac: ENC[AES256_GCM,data:fzCSp2EyedOkAvf1DK179uf9RKBTgn2ci7vovpPID15RCHKI5JhDiZZkgy64BF+YLlyoxsJVPptj9xfSiHtHR2w3ZCAr+acW2YwtEEvN1jG1gel4+sHZDLqLWBZFMJqe86D5aDlkMnE6oknyd1/guiWWsPtwPlJK5CRvKLov58A=,iv:JuvzIzJIlx0uDbWHilaYeje66Ii27lfUNJKXhkqzYSU=,tag:4FBKzCCenSqCqhhPGDad+w==,type:str]
+    lastmodified: "2026-12-05T17:54:52Z"
+    mac: ENC[AES256_GCM,data:3JPocIc0zbV8O7Qc3rY3Mn2FXXKSIeupi2rZjgU+Bz6uvCdtmPxrvYP3PhpzB9NDfAHpitmyQHb8rvVG7+smZ72C6MKqBOX2vWZCks9nxQCfo/BB15g7vIs2QqByiYnn14vQ0vo8OAy2Ru/dWZohTjlmyYQu74O+nyHSyykGLk0=,iv:A+FYizVPi4oiC/MaXQFFqXurdGlWnakFjLa1EPOqvcw=,tag:rP0uZjR4zeuh5qEaVeQk/A==,type:str]
     pgp:
         - created_at: "2026-04-27T14:09:37Z"
           enc: |-
