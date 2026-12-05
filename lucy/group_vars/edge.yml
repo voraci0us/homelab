@@ -38,3 +38,20 @@ probe_peer: linus              # tailnet hostname of the Jellyfin host
 probe_upstream_port: 30831     # keep in sync with jellyfin_upstream
 probe_interval_s: 10
 probe_log: /var/log/lucy-probe/probe.log
+
+# --- Telemetry to Grafana Cloud (roles/alloy) ---
+# Same stack/endpoints as the cluster's k8s-monitoring release. Usernames are not secret;
+# the token is read from the environment so it never lands in git:
+#   export GRAFANA_CLOUD_TOKEN=glc_...   (access policy: logs:write + metrics:write only)
+grafana_cloud_token: "{{ lookup('ansible.builtin.env', 'GRAFANA_CLOUD_TOKEN') }}"
+grafana_logs_url: https://logs-prod-021.grafana.net/loki/api/v1/push
+grafana_logs_user: "1568514"
+grafana_metrics_url: https://prometheus-prod-67-prod-us-west-0.grafana.net/api/prom/push
+grafana_metrics_user: "3145678"
+caddy_access_log: /var/log/caddy/access.log
+
+# --- fail2ban: ban scanners that request /.git, /.svn, /.env* (roles/fail2ban) ---
+fail2ban_maxretry: 1           # first hit bans; Jellyfin never serves these paths
+fail2ban_findtime: 10m
+fail2ban_bantime: 7d
+fail2ban_ignoreip_extra: []    # add your home IP here if you ever test with curl

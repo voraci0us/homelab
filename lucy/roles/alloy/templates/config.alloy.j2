@@ -1,0 +1,82 @@
+// Managed by Ansible (roles/alloy). Ships lucy's edge telemetry to Grafana Cloud.
+
+// ---------- destinations ----------
+loki.write "cloud" {
+  endpoint {
+    url = "{{ grafana_logs_url }}"
+    basic_auth {
+      username = "{{ grafana_logs_user }}"
+      password = sys.env("GCLOUD_TOKEN")
+    }
+  }
+  external_labels = { host = "lucy", cluster = "lucy" }
+}
+
+prometheus.remote_write "cloud" {
+  endpoint {
+    url = "{{ grafana_metrics_url }}"
+    basic_auth {
+      username = "{{ grafana_metrics_user }}"
+      password = sys.env("GCLOUD_TOKEN")
+    }
+  }
+  external_labels = { host = "lucy", cluster = "lucy" }
+}
+
+// ---------- Caddy access log (JSON, one line per request) ----------
+// Keep the raw JSON line; query with: {job="caddy-access"} | json | duration > 1
+loki.source.file "caddy_access" {
+  targets    = [{ __path__ = "{{ caddy_access_log }}", job = "caddy-access" }]
+  forward_to = [loki.write.cloud.receiver]
+}
+
+// ---------- path-health probe (JSON every {{ probe_interval_s }}s) ----------
+// tailnet_path (direct|derp|none) is low-cardinality so it becomes a label;
+// everything else stays in the line: {job="lucy-probe"} | json | unwrap tailnet_rtt_ms
+loki.source.file "probe" {
+  targets    = [{ __path__ = "{{ probe_log }}", job = "lucy-probe" }]
+  forward_to = [loki.process.probe.receiver]
+}
+
+loki.process "probe" {
+  stage.json {
+    expressions = { tailnet_path = "tailnet_path", ts = "ts" }
+  }
+  stage.labels {
+    values = { tailnet_path = "" }
+  }
+  stage.timestamp {
+    source = "ts"
+    format = "RFC3339"
+  }
+  forward_to = [loki.write.cloud.receiver]
+}
+
+// ---------- journald: the units that matter for the edge ----------
+loki.relabel "journal" {
+  forward_to = []
+  rule {
+    source_labels = ["__journal__systemd_unit"]
+    target_label  = "unit"
+  }
+}
+
+loki.source.journal "edge" {
+  matches       = "_SYSTEMD_UNIT=caddy.service _SYSTEMD_UNIT=tailscaled.service _SYSTEMD_UNIT=lucy-probe.service"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = { job = "journal" }
+  forward_to    = [loki.write.cloud.receiver]
+}
+
+// ---------- node metrics ----------
+prometheus.exporter.unix "node" {
+  // Network + TCP counters (retransmits) are the interesting ones here.
+  set_collectors = ["cpu", "loadavg", "meminfo", "netdev", "netstat", "sockstat", "filesystem", "diskstats", "uname", "time"]
+}
+
+prometheus.scrape "node" {
+  targets         = prometheus.exporter.unix.node.targets
+  forward_to      = [prometheus.remote_write.cloud.receiver]
+  scrape_interval = "30s"
+  job_name        = "integrations/node_exporter"
+}

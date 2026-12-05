@@ -7,3 +7,5 @@
     - tailscale
     - caddy
     - probe
+    - { role: alloy, tags: alloy }
+    - { role: fail2ban, tags: fail2ban }

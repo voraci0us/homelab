@@ -1,0 +1,58 @@
+---
+- name: Require Grafana Cloud push token
+  ansible.builtin.assert:
+    that: grafana_cloud_token | length > 0
+    fail_msg: "export GRAFANA_CLOUD_TOKEN=<access policy token with logs:write + metrics:write> before running"
+    quiet: true
+
+- name: Add Grafana apt signing key
+  ansible.builtin.get_url:
+    url: https://apt.grafana.com/gpg.key
+    dest: /etc/apt/keyrings/grafana.asc
+    mode: "0644"
+
+- name: Add Grafana apt repo
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/grafana.asc] https://apt.grafana.com stable main"
+    filename: grafana
+    state: present
+    update_cache: true
+
+- name: Install Alloy
+  ansible.builtin.apt:
+    name: alloy
+    state: present
+
+# Alloy runs as user "alloy": give it read access to the logs it tails.
+- name: Let alloy read caddy logs and the journal
+  ansible.builtin.user:
+    name: alloy
+    groups: [caddy, systemd-journal, adm]
+    append: true
+  notify: Restart alloy
+
+- name: Install Alloy config
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: /etc/alloy/config.alloy
+    owner: root
+    group: alloy
+    mode: "0640"
+  notify: Restart alloy
+
+# /etc/default/alloy is the EnvironmentFile of the packaged unit; holds the token, so 0600.
+- name: Install Alloy environment (credentials)
+  ansible.builtin.template:
+    src: alloy.default.j2
+    dest: /etc/default/alloy
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Restart alloy
+
+- name: Enable and start Alloy
+  ansible.builtin.systemd:
+    name: alloy
+    enabled: true
+    state: started
