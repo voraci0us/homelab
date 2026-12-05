@@ -306,10 +306,10 @@ Gaps / proposals (status as of 2026-12-05):
 What Jellyfin's built-in `/metrics` gives us: .NET runtime/process stats and HTTP request counts/latency.
 It has NO sessions, direct-play vs transcode, or bitrate.
 
-0. **SECURITY: Caddy logs the full URI including `ApiKey=` (a per-session access token) and `DeviceId`.** These are
-   in `/var/log/caddy/access.log` and in Grafana Cloud Loki. Fix: strip/redact the query string in Caddy's log
-   (`log { format filter { request>uri query { replace ApiKey REDACTED ... } } }`) and/or a `stage.replace` in
-   Alloy; consider rotating Jellyfin sessions. Do this before widening log retention or sharing the stack.
+0. ~~SECURITY: Caddy logged `ApiKey=` (per-session token) in the URI~~ FIXED 2026-12-05 for new lines (Caddy log
+   `format filter` redacts ApiKey/api_key/X-Emby-Token). **History is NOT cleaned:** older lines in
+   `/var/log/caddy/access.log*` on lucy and in Grafana Cloud Loki (since 2026-12-05) still hold live-looking tokens.
+   Sign out Jellyfin sessions (Dashboard > Devices) to invalidate them, and let Loki's 14 d retention age the rest.
 1. **Alerts** (none exist): probe `tailnet_rtt_ms` > 300 ms for 2 min; Caddy 5xx > 0 over 5 min; ffmpeg speed < 1x for
    2 min; probe log silent for 2 min (lucy or Alloy down); Jellyfin pod restarts; `up{job="jellyfin"}` == 0.
 2. **Playback / transcode visibility**: active sessions, direct-play vs transcode, bitrate, client. Either a
@@ -321,9 +321,9 @@ It has NO sessions, direct-play vs transcode, or bitrate.
 5. **Disk / ZFS**: pool health and capacity (`/tank/media`), config + cache PVC usage, transcode cache size.
 6. **Jellyfin application log** (`/config/log/log_*.log`): pod stdout covers most of it; confirm nothing is missed,
    and check what the sidecar does when `/config/log` is empty on a fresh PVC.
-7. **Client-side view**: Caddy `duration` mixes slow clients with slow upstream. Add upstream response time
-   (`upstream_response_time` equivalent via Caddy `reverse_proxy` metrics / `servers { metrics }`).
-8. **lucy health**: Alloy self-metrics (dropped samples, WAL), fail2ban ban counts (textfile), cert expiry, ufw drops.
+7. ~~Upstream/edge timing~~ DONE: Caddy `servers { metrics }` scraped (`job="caddy"`): duration histogram, in-flight, upstream health.
+8. **lucy health**: DONE for Alloy self-metrics, fail2ban counts, and `tailscale metrics print` (lucy side) via the textfile
+   collector. Still missing: cert expiry (Caddy emits none by default), ufw drops.
 9. **Retention**: Grafana Cloud free tier limits (logs 14 d, metrics 14 d, 50 GB logs/month). Check usage before adding
    high-volume sources; ffmpeg logs are about 20 MB per hour of heavy transcoding.
 
