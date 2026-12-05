@@ -1,10 +1,57 @@
 # Jellyfin stream freezes via lucy: investigation log
 
-Status: **OPEN.** Two real problems found and fixed; the remaining freeze is not
-yet explained. This file separates what was *measured* from what is only
-*hypothesized*, so the next session doesn't re-litigate settled points.
+Status: **OPEN.** Playback is currently smooth, but the underlying cause of the intermittent slowness is
+not fixed. Latest conclusion: **the slow hop is `linus`'s Tailscale side** (see "Where we left off").
+This file separates what was *measured* from what is only *hypothesized*, so a later session doesn't
+re-litigate settled points.
 
-Date of investigation: 2026-12-05 (UTC). Test title: *Psycho (1960)*, phone client, off the LAN.
+Date of investigation: 2026-12-05 (UTC). Test titles: *Psycho (1960)*, *The Birds (1963)*; phone client, off the LAN.
+
+## Where we left off (read this first)
+
+**State of the world (nothing half-applied):**
+- lucy: Caddy (HTTP/1.1, h2, h3 all still enabled) -> `linus:30831` (NodePort); Caddy JSON access log at
+  `/var/log/caddy/access.log`; **path-health probe** timer writing one JSON line / 10 s to
+  `/var/log/lucy-probe/probe.log`. Playbook in this dir is the source of truth; PR #2 carries it.
+- Jellyfin: Internet bitrate limit 10 Mbit/s; Known proxies = `10.42.0.1` (restarted); throttle transcodes ON;
+  hardware decode h264+hevc ON (4K HEVC startup CPU 1500% -> ~25%).
+- linus Service patched live with `externalTrafficPolicy: Local` (not needed; Flux will revert).
+  Nothing was changed on linus's NixOS side (builds only; `/tmp/nixbuild` is an empty dir).
+
+**Isolation result (latest):** tailnet `tailscale ping` x10 each (avg RTT):
+lucy<->workstation ~18-20 ms (clean) | workstation->lucy 18 ms | **workstation->linus 294 ms** |
+**lucy->linus 204 ms**. Raw ICMP lucy->linus public IP is a steady ~9 ms. So: every pair involving linus is
+slow through the tunnel, others are fine, and the underlay to linus is fine -> **fault is in linus's
+tailscaled / host networking**, not lucy, not the ISP path. (Earlier H5 "ISP queueing" and H1 "transcode CPU"
+are refuted; H6 "HTTP/3 phone cancels" is deferred, not disproven.)
+
+**Blocked: upgrading Tailscale on linus.** linus runs 1.90.9 (nixos-25.11), lucy 1.106.4, nixos-unstable has
+1.104.7. But linus's NixOS config **does not currently build**: `sops-install-secrets` go-modules needs
+`go >= 1.26.0` and nixos-25.11 has go 1.25.8 (sops-nix is imported from a floating source). So *any*
+`nixos-rebuild` fails, regardless of Tailscale. Fixing means pinning sops-nix to a revision compatible with
+Go 1.25 (touches live secrets handling: needs care and a rollback plan; generation 27 is current).
+Also: linus's checkout `/home/voraci0us/homelab/nixos/configuration.nix` has **63 uncommitted lines** (sysctls,
+SSH known_hosts, symlink activation script, litestream for the k3s DB) that are live but not in git. Do not
+`git pull`/overwrite it. Rebuilding from git as-is would silently drop litestream.
+
+**Suggested next steps, cheapest first (do before touching NixOS):**
+1. On linus, look at the daemon directly (read-only): `journalctl -u tailscaled --since -1h` (warnings about
+   UDP GRO / rx-udp-gro-forwarding, DERP, "wg: ..."), `tailscale netcheck`, `ethtool -k eno1 | grep -i gro`,
+   tailscaled CPU (process is likely `.tailscaled-wrapped`), `ip -s link show tailscale0` (216 TX drops seen),
+   `ip link show tailscale0` txqueuelen.
+2. Check whether the slowness tracks time/load on linus (probe log vs Grafana/`sar`), e.g. k3s/flannel,
+   Immich, the vulnhunting VM, litestream I/O.
+3. Decide on the Tailscale upgrade path: (a) pin sops-nix to an older rev and rebuild with a
+   tailscale-from-unstable override; (b) wait for nixos-25.11 to ship a newer Tailscale; (c) run a
+   separate newer tailscaled outside NixOS (hacky). Always `nixos-rebuild build` + `nix store diff-closures`
+   first, activate detached via `systemd-run` (SSH to linus goes over the tailnet; a `tailscaled` restart
+   drops the session), and warn the user (streams drop for seconds).
+4. Re-run `tsping.sh`-style 10-ping comparison (workstation/lucy <-> linus) before/after any change.
+
+**Other open items:** Grafana monitoring is down (see logging section; fix traces destination or disable
+`applicationObservability`, pin chart); pin NodePort 30831 in `fluxcd/jellyfin/helmrelease.yaml`; rotate the
+Tailscale auth key and the linus password (both in git-ignored `secrets/`; note `.gitignore` itself is
+untracked, so commit it); commit linus's config drift to a branch; update stale memory notes.
 
 ## Architecture under test
 
