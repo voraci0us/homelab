@@ -6,7 +6,18 @@ acme_email: ""
 # --- Tailnet / upstream ---
 # Where Jellyfin lives on the tailnet. MagicDNS name of the homelab node ("linus")
 # works as long as MagicDNS is enabled; otherwise use its 100.x.y.z address.
-jellyfin_upstream: linus:8096
+# NOTE: this is the Service's NodePort, not 8096. Port 8096 goes through k3s's
+# svclb pod, which masquerades the source to a pod IP that changes on restart, so
+# Jellyfin's Known proxies can never match it. Result: Jellyfin ignores
+# X-Forwarded-For, sees every client as local (10.42.x.x) and skips the remote
+# bitrate limit. Via the NodePort, Jellyfin sees a stable peer of 10.42.0.1 (the
+# CNI bridge address); add that to Jellyfin's Known proxies (and restart Jellyfin,
+# which only reads the list at startup). The real client IP then arrives in the
+# X-Forwarded-For header that Caddy sets.
+# 30831 was auto-assigned by Kubernetes; if the Service is recreated it may change.
+# TODO: pin it with service.nodePort in fluxcd/jellyfin/helmrelease.yaml.
+# See TROUBLESHOOTING.md.
+jellyfin_upstream: linus:30831
 
 # Auth key is read from the environment at run time so it never lands in git:
 #   export TAILSCALE_AUTHKEY=tskey-auth-...
@@ -21,3 +32,30 @@ tailscale_apt_fallback_codename: resolute
 # --- Hardening ---
 # Only flip to true once you've confirmed key-based login works.
 ssh_disable_password_auth: false
+
+# --- Path-health probe (logs one JSON line per interval; see roles/probe) ---
+probe_peer: linus              # tailnet hostname of the Jellyfin host
+probe_upstream_port: 30831     # keep in sync with jellyfin_upstream
+probe_interval_s: 10
+probe_log: /var/log/lucy-probe/probe.log
+
+# --- Telemetry to Grafana Cloud (roles/alloy) ---
+# Same stack/endpoints as the cluster's k8s-monitoring release. Usernames are not secret;
+# the token is read from the environment so it never lands in git:
+#   export GRAFANA_CLOUD_TOKEN=glc_...   (access policy: logs:write + metrics:write only)
+grafana_cloud_token: "{{ lookup('ansible.builtin.env', 'GRAFANA_CLOUD_TOKEN') }}"
+grafana_logs_url: https://logs-prod-021.grafana.net/loki/api/v1/push
+grafana_logs_user: "1568514"
+grafana_metrics_url: https://prometheus-prod-67-prod-us-west-0.grafana.net/api/prom/push
+grafana_metrics_user: "3145678"
+caddy_access_log: /var/log/caddy/access.log
+
+# --- fail2ban: ban scanners that request /.git, /.svn, /.env* (roles/fail2ban) ---
+fail2ban_maxretry: 1           # first hit bans; Jellyfin never serves these paths
+fail2ban_findtime: 10m
+fail2ban_bantime: 7d
+fail2ban_ignoreip_extra: []    # add your home IP here if you ever test with curl
+
+# --- Textfile collector (roles/alloy): fail2ban + tailscaled metrics for the node exporter ---
+textfile_dir: /var/lib/lucy-textfile
+fail2ban_jail: caddy-scanners

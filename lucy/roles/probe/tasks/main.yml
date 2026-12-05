@@ -1,0 +1,42 @@
+---
+- name: Install probe dependencies
+  ansible.builtin.apt:
+    name: [jq, iputils-ping, iproute2]
+    state: present
+
+- name: Create probe log directory
+  ansible.builtin.file:
+    path: "{{ probe_log | dirname }}"
+    state: directory
+    mode: "0755"
+
+- name: Install probe script
+  ansible.builtin.template:
+    src: lucy-probe.sh.j2
+    dest: /usr/local/bin/lucy-probe.sh
+    mode: "0755"
+
+- name: Install probe systemd units
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: lucy-probe.service.j2, dest: lucy-probe.service }
+    - { src: lucy-probe.timer.j2, dest: lucy-probe.timer }
+  notify: Reload systemd
+
+- name: Install logrotate policy for probe log
+  ansible.builtin.template:
+    src: lucy-probe.logrotate.j2
+    dest: /etc/logrotate.d/lucy-probe
+    mode: "0644"
+
+- name: Flush handlers so units exist before enabling the timer
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start probe timer
+  ansible.builtin.systemd:
+    name: lucy-probe.timer
+    enabled: true
+    state: started

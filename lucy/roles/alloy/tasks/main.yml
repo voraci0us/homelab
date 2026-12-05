@@ -1,0 +1,103 @@
+---
+- name: Require Grafana Cloud push token
+  ansible.builtin.assert:
+    that: grafana_cloud_token | length > 0
+    fail_msg: "export GRAFANA_CLOUD_TOKEN=<access policy token with logs:write + metrics:write> before running"
+    quiet: true
+
+- name: Add Grafana apt signing key
+  ansible.builtin.get_url:
+    url: https://apt.grafana.com/gpg.key
+    dest: /etc/apt/keyrings/grafana.asc
+    mode: "0644"
+
+- name: Add Grafana apt repo
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/grafana.asc] https://apt.grafana.com stable main"
+    filename: grafana
+    state: present
+    update_cache: true
+
+- name: Install Alloy
+  ansible.builtin.apt:
+    name: alloy
+    state: present
+
+# Alloy runs as user "alloy": give it read access to the logs it tails.
+- name: Let alloy read caddy logs and the journal
+  ansible.builtin.user:
+    name: alloy
+    groups: [caddy, systemd-journal, adm]
+    append: true
+  notify: Restart alloy
+
+# Textfile collector: node_exporter reads *.prom from here. One small script feeds it
+# fail2ban ban counts and tailscaled's own metrics (direct/relay paths, dropped packets).
+- name: Create textfile metrics directory
+  ansible.builtin.file:
+    path: "{{ textfile_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Install textfile metrics script
+  ansible.builtin.template:
+    src: lucy-textfile-metrics.sh.j2
+    dest: /usr/local/bin/lucy-textfile-metrics
+    mode: "0755"
+
+- name: Install textfile metrics timer and service
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: lucy-textfile-metrics.service
+      content: |
+        [Unit]
+        Description=Write fail2ban and tailscale metrics for the node exporter textfile collector
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/bin/lucy-textfile-metrics
+    - name: lucy-textfile-metrics.timer
+      content: |
+        [Unit]
+        Description=Run lucy-textfile-metrics every minute
+        [Timer]
+        OnBootSec=30s
+        OnUnitActiveSec=60s
+        [Install]
+        WantedBy=timers.target
+  register: textfile_units
+
+- name: Enable textfile metrics timer
+  ansible.builtin.systemd:
+    name: lucy-textfile-metrics.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ textfile_units.changed }}"
+
+- name: Install Alloy config
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: /etc/alloy/config.alloy
+    owner: root
+    group: alloy
+    mode: "0640"
+  notify: Restart alloy
+
+# /etc/default/alloy is the EnvironmentFile of the packaged unit; holds the token, so 0600.
+- name: Install Alloy environment (credentials)
+  ansible.builtin.template:
+    src: alloy.default.j2
+    dest: /etc/default/alloy
+    owner: root
+    group: root
+    mode: "0600"
+  no_log: true
+  notify: Restart alloy
+
+- name: Enable and start Alloy
+  ansible.builtin.systemd:
+    name: alloy
+    enabled: true
+    state: started

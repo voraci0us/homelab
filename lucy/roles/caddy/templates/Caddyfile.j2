@@ -2,11 +2,46 @@
 {% if acme_email %}
 	email {{ acme_email }}
 {% endif %}
+	# Prometheus metrics (request duration, upstream health) on the admin endpoint,
+	# localhost:2019/metrics only; scraped by Alloy.
+	servers {
+		metrics
+	}
 }
 
 {{ public_domain }} {
-	reverse_proxy {{ jellyfin_upstream }} {
-		# Don't buffer video; stream straight through
-		flush_interval -1
+	# Per-request access log (JSON). Includes status, bytes, duration and the
+	# protocol (h2/h3) so we can tell client cancellations from upstream errors.
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 50MiB
+			roll_keep 10
+			roll_keep_for 720h
+		}
+		# Jellyfin puts the session access token in the URL (?ApiKey=...). Never log it.
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					replace ApiKey REDACTED
+					replace api_key REDACTED
+					replace X-Emby-Token REDACTED
+				}
+			}
+		}
+	}
+
+	# Jellyfin's Prometheus endpoint is unauthenticated; it is scraped inside the
+	# cluster only and must never be reachable from the internet.
+	@internal_only path /metrics /metrics/*
+	handle @internal_only {
+		respond "Not found" 404
+	}
+
+	handle {
+		reverse_proxy {{ jellyfin_upstream }} {
+			# Don't buffer video; stream straight through
+			flush_interval -1
+		}
 	}
 }

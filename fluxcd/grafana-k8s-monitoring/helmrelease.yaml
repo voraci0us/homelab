@@ -57,6 +57,9 @@ spec:
                 enabled: false
         annotationAutodiscovery:
             enabled: true
+            metricsTuning:
+                excludeMetrics:
+                    - microsoft_aspnetcore_.*_bucket
         clusterEvents:
             enabled: true
         nodeLogs:
@@ -214,8 +217,8 @@ spec:
                     username: "1610725"
                     password: ENC[AES256_GCM,data:eqI6Ayb0qVYnMU/a9DgTbDWiFbbKutXYJdMlS9vmVlRLRFf6BVj4j53DZqT1vldPdnPQ7/Ojwce/KksiqdSVdSq/k2poxvbLiJCZEAhciZhirmIOm2gjHJnV4buhVW8XPUYJuwZb3fdwEXbjGKFjW5rHr3UjMGGrISJkZjXGyeVy5qJaft4ArhC7cj68ory00JbBDvw4TMBGazptJWU5yQ==,iv:XeO2YXB3IyE9/HfDUEG0RzPljdyHUWqtQctuYUPzml8=,tag:kCcOs5fSYhPUfaTty6Pogw==,type:str]
 sops:
-    lastmodified: "2026-12-05T02:33:04Z"
-    mac: ENC[AES256_GCM,data:r7+jTaOgfntk0oSuO4zZV1sxxGmErCpYpbwbyzElSgV1uY8vPonAN/0Uto6TYmNRXXY4fixdX+UqjaOYcZNfCQNq1ilbTECAI5CEnBYfeUHz7UXCcVCPPmtVDJAeE0K5l3LPXldFQkaXUs1kXbGGbUHmJ0HOFDN+oYpV9b83phA=,iv:/U7NmXqJ8d+EsfpIaGc3duAey2fP0RilmYr9ifw/zMc=,tag:ibZGfXwTolqujH8dFa3DlA==,type:str]
+    lastmodified: "2026-12-05T17:54:52Z"
+    mac: ENC[AES256_GCM,data:3JPocIc0zbV8O7Qc3rY3Mn2FXXKSIeupi2rZjgU+Bz6uvCdtmPxrvYP3PhpzB9NDfAHpitmyQHb8rvVG7+smZ72C6MKqBOX2vWZCks9nxQCfo/BB15g7vIs2QqByiYnn14vQ0vo8OAy2Ru/dWZohTjlmyYQu74O+nyHSyykGLk0=,iv:A+FYizVPi4oiC/MaXQFFqXurdGlWnakFjLa1EPOqvcw=,tag:rP0uZjR4zeuh5qEaVeQk/A==,type:str]
     pgp:
         - created_at: "2026-04-27T14:09:37Z"
           enc: |-

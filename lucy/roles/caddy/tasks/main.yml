@@ -4,6 +4,26 @@
     name: caddy
     state: present
 
+- name: Create Caddy log directory
+  ansible.builtin.file:
+    path: /var/log/caddy
+    state: directory
+    owner: caddy
+    group: caddy
+    mode: "0750"
+
+- name: Pre-create access log owned by caddy
+  # `caddy validate` (run as root by the template task) would otherwise create this
+  # file as root:root 0600, and the caddy service user could then not open it.
+  ansible.builtin.file:
+    path: /var/log/caddy/access.log
+    state: touch
+    owner: caddy
+    group: caddy
+    mode: "0640"
+    modification_time: preserve
+    access_time: preserve
+
 - name: Deploy Caddyfile
   ansible.builtin.template:
     src: Caddyfile.j2

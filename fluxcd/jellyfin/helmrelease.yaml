@@ -60,6 +60,53 @@ spec:
       - name: dri
         mountPath: /dev/dri
 
+    # Ship FFmpeg transcode logs to Loki. Jellyfin writes one file per transcode in
+    # /config/log; this sidecar tails each new file to stdout, prefixed with the file
+    # name (which holds the timestamp and item id), and k8s-monitoring collects pod
+    # stdout as job="jellyfin/ffmpeg-logs". Files that exist at pod start are skipped so
+    # a restart does not replay old transcodes. Each tail is capped at 8h so finished
+    # files do not leave processes behind.
+    extraContainers:
+      - name: ffmpeg-logs
+        image: docker.io/jellyfin/jellyfin:10.11.8   # reuse the already-pulled image for tail/sed
+        command:
+          - sh
+          - -c
+          - |
+            cd /config/log
+            first=1
+            while :; do
+              for f in FFmpeg.*.log; do
+                [ -e "$f" ] || continue
+                m="/tmp/seen.$f"
+                [ -e "$m" ] && continue
+                : > "$m"
+                if [ "$first" = 1 ]; then n=0; else n=+1; fi
+                timeout 8h tail -n "$n" -F "$f" 2>/dev/null | sed -u "s|^|[$f] |" &
+              done
+              first=0
+              sleep 5
+            done
+        volumeMounts:
+          - name: config
+            mountPath: /config
+            readOnly: true
+        resources:
+          requests:
+            cpu: 5m
+            memory: 16Mi
+          limits:
+            memory: 64Mi
+
+    # Scraped by k8s-monitoring annotation autodiscovery. Needs EnableMetrics=true in
+    # /config/config/system.xml (app setting on the PVC, not part of this chart).
+    # Caddy on lucy returns 404 for /metrics so this never leaves the cluster.
+    podAnnotations:
+      k8s.grafana.com/scrape: "true"
+      k8s.grafana.com/metrics.path: /metrics
+      k8s.grafana.com/metrics.portNumber: "8096"
+      k8s.grafana.com/metrics.scheme: http
+
     nodeSelector: {}
     tolerations: []
     affinity: {}

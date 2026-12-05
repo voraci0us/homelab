@@ -1,0 +1,30 @@
+#!/bin/sh
+# Managed by Ansible (roles/alloy). Writes *.prom files for the node exporter textfile collector.
+set -u
+dir="{{ textfile_dir }}"
+
+write() {  # write <name> : stdin -> $dir/<name>.prom atomically
+  tmp=$(mktemp "$dir/.$1.XXXXXX") && cat > "$tmp" && chmod 644 "$tmp" && mv "$tmp" "$dir/$1.prom"
+}
+
+# fail2ban: current and cumulative bans for the scanner jail
+if command -v fail2ban-client >/dev/null 2>&1; then
+  out=$(fail2ban-client status {{ fail2ban_jail }} 2>/dev/null) && {
+    cur=$(printf '%s\n' "$out" | awk -F'\t' '/Currently banned/ {print $2}')
+    tot=$(printf '%s\n' "$out" | awk -F'\t' '/Total banned/ {print $2}')
+    fail=$(printf '%s\n' "$out" | awk -F'\t' '/Total failed/ {print $2}')
+    cat <<EOT | write fail2ban
+# TYPE fail2ban_banned_current gauge
+fail2ban_banned_current{jail="{{ fail2ban_jail }}"} ${cur:-0}
+# TYPE fail2ban_banned_total counter
+fail2ban_banned_total{jail="{{ fail2ban_jail }}"} ${tot:-0}
+# TYPE fail2ban_failed_total counter
+fail2ban_failed_total{jail="{{ fail2ban_jail }}"} ${fail:-0}
+EOT
+  }
+fi
+
+# tailscaled's own metrics (already Prometheus format)
+if command -v tailscale >/dev/null 2>&1; then
+  tailscale metrics print 2>/dev/null | write tailscaled
+fi

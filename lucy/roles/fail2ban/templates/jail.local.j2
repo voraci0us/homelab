@@ -1,0 +1,14 @@
+[DEFAULT]
+# Never ban loopback or the tailnet (CGNAT range + Tailscale ULA), plus any extras.
+ignoreip = 127.0.0.1/8 ::1 100.64.0.0/10 fd7a:115c:a1e0::/48 {{ fail2ban_ignoreip_extra | join(' ') }}
+
+[caddy-scanners]
+enabled   = true
+filter    = caddy-scanners
+logpath   = {{ caddy_access_log }}
+backend   = auto
+maxretry  = {{ fail2ban_maxretry }}
+findtime  = {{ fail2ban_findtime }}
+bantime   = {{ fail2ban_bantime }}
+# Block all ports/protocols (covers 443/udp HTTP/3 too). nft table runs ahead of ufw.
+banaction = nftables[type=allports]
