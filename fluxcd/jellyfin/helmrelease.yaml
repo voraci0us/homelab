@@ -63,9 +63,10 @@ spec:
     # Ship FFmpeg transcode logs to Loki. Jellyfin writes one file per transcode in
     # /config/log; this sidecar tails each new file to stdout, prefixed with the file
     # name (which holds the timestamp and item id), and k8s-monitoring collects pod
-    # stdout as job="jellyfin/ffmpeg-logs". Files that exist at pod start are skipped so
-    # a restart does not replay old transcodes. Each tail is capped at 8h so finished
-    # files do not leave processes behind.
+    # stdout as job="jellyfin/ffmpeg-logs". Files not modified in the last minute at pod
+    # start are skipped (no replay, and no process per old file: tailing every old file
+    # OOM-killed the 64Mi sidecar, which made the pod NotReady and emptied the Service).
+    # Each tail is capped at 8h so finished files do not leave processes behind.
     extraContainers:
       - name: ffmpeg-logs
         image: docker.io/jellyfin/jellyfin:10.11.8   # reuse the already-pulled image for tail/sed
@@ -81,7 +82,13 @@ spec:
                 m="/tmp/seen.$f"
                 [ -e "$m" ] && continue
                 : > "$m"
-                if [ "$first" = 1 ]; then n=0; else n=+1; fi
+                if [ "$first" = 1 ]; then
+                  # at startup only follow transcodes that are still being written
+                  [ -n "$(find "$f" -mmin -1)" ] || continue
+                  n=0
+                else
+                  n=+1
+                fi
                 timeout 8h tail -n "$n" -F "$f" 2>/dev/null | sed -u "s|^|[$f] |" &
               done
               first=0
@@ -94,9 +101,9 @@ spec:
         resources:
           requests:
             cpu: 5m
-            memory: 16Mi
+            memory: 32Mi
           limits:
-            memory: 64Mi
+            memory: 256Mi
 
     # Scraped by k8s-monitoring annotation autodiscovery. Needs EnableMetrics=true in
     # /config/config/system.xml (app setting on the PVC, not part of this chart).
