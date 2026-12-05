@@ -98,6 +98,15 @@ spec:
           limits:
             memory: 64Mi
 
+    # Scraped by k8s-monitoring annotation autodiscovery. Needs EnableMetrics=true in
+    # /config/config/system.xml (app setting on the PVC, not part of this chart).
+    # Caddy on lucy returns 404 for /metrics so this never leaves the cluster.
+    podAnnotations:
+      k8s.grafana.com/scrape: "true"
+      k8s.grafana.com/metrics.path: /metrics
+      k8s.grafana.com/metrics.portNumber: "8096"
+      k8s.grafana.com/metrics.scheme: http
+
     nodeSelector: {}
     tolerations: []
     affinity: {}

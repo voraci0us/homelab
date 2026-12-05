@@ -16,8 +16,17 @@
 		format json
 	}
 
-	reverse_proxy {{ jellyfin_upstream }} {
-		# Don't buffer video; stream straight through
-		flush_interval -1
+	# Jellyfin's Prometheus endpoint is unauthenticated; it is scraped inside the
+	# cluster only and must never be reachable from the internet.
+	@internal_only path /metrics /metrics/*
+	handle @internal_only {
+		respond "Not found" 404
+	}
+
+	handle {
+		reverse_proxy {{ jellyfin_upstream }} {
+			# Don't buffer video; stream straight through
+			flush_interval -1
+		}
 	}
 }
