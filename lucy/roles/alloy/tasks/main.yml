@@ -31,6 +31,51 @@
     append: true
   notify: Restart alloy
 
+# Textfile collector: node_exporter reads *.prom from here. One small script feeds it
+# fail2ban ban counts and tailscaled's own metrics (direct/relay paths, dropped packets).
+- name: Create textfile metrics directory
+  ansible.builtin.file:
+    path: "{{ textfile_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Install textfile metrics script
+  ansible.builtin.template:
+    src: lucy-textfile-metrics.sh.j2
+    dest: /usr/local/bin/lucy-textfile-metrics
+    mode: "0755"
+
+- name: Install textfile metrics timer and service
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: lucy-textfile-metrics.service
+      content: |
+        [Unit]
+        Description=Write fail2ban and tailscale metrics for the node exporter textfile collector
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/bin/lucy-textfile-metrics
+    - name: lucy-textfile-metrics.timer
+      content: |
+        [Unit]
+        Description=Run lucy-textfile-metrics every minute
+        [Timer]
+        OnBootSec=30s
+        OnUnitActiveSec=60s
+        [Install]
+        WantedBy=timers.target
+  register: textfile_units
+
+- name: Enable textfile metrics timer
+  ansible.builtin.systemd:
+    name: lucy-textfile-metrics.timer
+    enabled: true
+    state: started
+    daemon_reload: "{{ textfile_units.changed }}"
+
 - name: Install Alloy config
   ansible.builtin.template:
     src: config.alloy.j2

@@ -709,13 +709,399 @@
   },
   {
    "type": "row",
+   "title": "lucy internals: Caddy, tailscaled, bans, telemetry health",
+   "id": 20,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 35
+   },
+   "collapsed": false
+  },
+  {
+   "type": "timeseries",
+   "title": "Caddy upstream healthy (1 = up)",
+   "id": 21,
+   "description": "0 means Caddy sees linus:30831 as down.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 6,
+    "x": 0,
+    "y": 36
+   },
+   "targets": [
+    {
+     "expr": "caddy_reverse_proxy_upstreams_healthy{host=\"lucy\"}",
+     "legendFormat": "{{upstream}}",
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Caddy request duration p95 (s)",
+   "id": 22,
+   "description": "Edge-side time per request, from Caddy's own metrics (includes upstream time).",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 6,
+    "x": 6,
+    "y": 36
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(caddy_http_request_duration_seconds_bucket{host=\"lucy\"}[5m])))",
+     "legendFormat": "p95",
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    },
+    {
+     "expr": "histogram_quantile(0.5, sum by (le) (rate(caddy_http_request_duration_seconds_bucket{host=\"lucy\"}[5m])))",
+     "legendFormat": "p50",
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "tailscaled on lucy: dropped packets / s",
+   "id": 23,
+   "description": "lucy's own view of the tunnel; compare against linus when we can scrape it.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 6,
+    "x": 12,
+    "y": 36
+   },
+   "targets": [
+    {
+     "expr": "sum by (reason) (rate(tailscaled_outbound_dropped_packets_total{host=\"lucy\"}[5m]))",
+     "legendFormat": "{{reason}}",
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "pps",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "tailscaled on lucy: traffic by path (Mbit/s)",
+   "id": 24,
+   "description": "path = direct_ipv4 / derp / ... A switch to derp means relayed traffic.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 6,
+    "x": 18,
+    "y": 36
+   },
+   "targets": [
+    {
+     "expr": "sum by (path) (rate(tailscaled_inbound_bytes_total{host=\"lucy\"}[2m]))*8",
+     "legendFormat": "in {{path}}",
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    },
+    {
+     "expr": "sum by (path) (rate(tailscaled_outbound_bytes_total{host=\"lucy\"}[2m]))*8",
+     "legendFormat": "out {{path}}",
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "bps",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "fail2ban: banned IPs (now) and bans (cumulative)",
+   "id": 25,
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 0,
+    "y": 44
+   },
+   "targets": [
+    {
+     "expr": "fail2ban_banned_current{host=\"lucy\"}",
+     "legendFormat": "banned now",
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    },
+    {
+     "expr": "fail2ban_banned_total{host=\"lucy\"}",
+     "legendFormat": "total bans",
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Telemetry health: dropped / failed (should stay 0)",
+   "id": 26,
+   "description": "Non-zero = lucy is losing telemetry.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 8,
+    "y": 44
+   },
+   "targets": [
+    {
+     "expr": "sum(rate(loki_write_dropped_entries_total{cluster=\"lucy\"}[5m])) or vector(0)",
+     "legendFormat": "loki dropped entries/s",
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    },
+    {
+     "expr": "sum(rate(prometheus_remote_storage_samples_failed_total{cluster=\"lucy\"}[5m])) or vector(0)",
+     "legendFormat": "samples failed/s",
+     "refId": "B",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    },
+    {
+     "expr": "sum(rate(prometheus_remote_storage_samples_dropped_total{cluster=\"lucy\"}[5m])) or vector(0)",
+     "legendFormat": "samples dropped/s",
+     "refId": "C",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "timeseries",
+   "title": "Alloy memory (MiB)",
+   "id": 27,
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "grafanacloud-prom"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 8,
+    "x": 16,
+    "y": 44
+   },
+   "targets": [
+    {
+     "expr": "alloy_resources_process_resident_memory_bytes{host=\"lucy\"}/1024/1024",
+     "legendFormat": "rss",
+     "refId": "A",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "grafanacloud-prom"
+     }
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 8,
+      "spanNulls": true
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   }
+  },
+  {
+   "type": "row",
    "title": "Logs",
    "id": 17,
    "gridPos": {
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 35
+    "y": 52
    },
    "collapsed": false
   },
@@ -731,7 +1117,7 @@
     "h": 9,
     "w": 12,
     "x": 0,
-    "y": 36
+    "y": 53
    },
    "targets": [
     {
@@ -761,7 +1147,7 @@
     "h": 9,
     "w": 12,
     "x": 12,
-    "y": 36
+    "y": 53
    },
    "targets": [
     {

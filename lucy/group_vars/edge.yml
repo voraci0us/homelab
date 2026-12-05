@@ -55,3 +55,7 @@ fail2ban_maxretry: 1           # first hit bans; Jellyfin never serves these pat
 fail2ban_findtime: 10m
 fail2ban_bantime: 7d
 fail2ban_ignoreip_extra: []    # add your home IP here if you ever test with curl
+
+# --- Textfile collector (roles/alloy): fail2ban + tailscaled metrics for the node exporter ---
+textfile_dir: /var/lib/lucy-textfile
+fail2ban_jail: caddy-scanners

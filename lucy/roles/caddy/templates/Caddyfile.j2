@@ -2,6 +2,11 @@
 {% if acme_email %}
 	email {{ acme_email }}
 {% endif %}
+	# Prometheus metrics (request duration, upstream health) on the admin endpoint,
+	# localhost:2019/metrics only; scraped by Alloy.
+	servers {
+		metrics
+	}
 }
 
 {{ public_domain }} {
@@ -13,7 +18,17 @@
 			roll_keep 10
 			roll_keep_for 720h
 		}
-		format json
+		# Jellyfin puts the session access token in the URL (?ApiKey=...). Never log it.
+		format filter {
+			wrap json
+			fields {
+				request>uri query {
+					replace ApiKey REDACTED
+					replace api_key REDACTED
+					replace X-Emby-Token REDACTED
+				}
+			}
+		}
 	}
 
 	# Jellyfin's Prometheus endpoint is unauthenticated; it is scraped inside the

@@ -71,7 +71,11 @@ loki.source.journal "edge" {
 // ---------- node metrics ----------
 prometheus.exporter.unix "node" {
   // Network + TCP counters (retransmits) are the interesting ones here.
-  set_collectors = ["cpu", "loadavg", "meminfo", "netdev", "netstat", "sockstat", "filesystem", "diskstats", "uname", "time"]
+  set_collectors = ["cpu", "loadavg", "meminfo", "netdev", "netstat", "sockstat", "filesystem", "diskstats", "uname", "time", "textfile"]
+  // fail2ban ban counts and `tailscale metrics`, written every minute by lucy-textfile-metrics.timer
+  textfile {
+    directory = "{{ textfile_dir }}"
+  }
 }
 
 prometheus.scrape "node" {
@@ -79,4 +83,44 @@ prometheus.scrape "node" {
   forward_to      = [prometheus.remote_write.cloud.receiver]
   scrape_interval = "30s"
   job_name        = "integrations/node_exporter"
+}
+
+// ---------- Caddy's own metrics (admin endpoint, localhost only) ----------
+// Gives edge-side request duration, in-flight requests and upstream health.
+// The size histograms are the biggest series producers and add little; drop them.
+prometheus.scrape "caddy" {
+  targets         = [{ __address__ = "127.0.0.1:2019" }]
+  metrics_path    = "/metrics"
+  forward_to      = [prometheus.relabel.caddy.receiver]
+  scrape_interval = "30s"
+  job_name        = "caddy"
+}
+
+prometheus.relabel "caddy" {
+  forward_to = [prometheus.remote_write.cloud.receiver]
+  rule {
+    source_labels = ["__name__"]
+    regex         = "caddy_http_(request|response)_size_bytes_bucket"
+    action        = "drop"
+  }
+}
+
+// ---------- Alloy self-monitoring (is telemetry itself healthy?) ----------
+// Kept to a few series: build info, resources, and drop/retry counters for both pipelines.
+prometheus.exporter.self "alloy" {}
+
+prometheus.scrape "alloy" {
+  targets         = prometheus.exporter.self.alloy.targets
+  forward_to      = [prometheus.relabel.alloy.receiver]
+  scrape_interval = "60s"
+  job_name        = "integrations/alloy"
+}
+
+prometheus.relabel "alloy" {
+  forward_to = [prometheus.remote_write.cloud.receiver]
+  rule {
+    source_labels = ["__name__"]
+    regex         = "alloy_build_info|alloy_resources_.*|loki_write_(dropped|sent)_(bytes|entries)_total|prometheus_remote_storage_(samples_(failed|dropped|retried)_total|highest_timestamp_in_seconds|queue_highest_sent_timestamp_seconds)"
+    action        = "keep"
+  }
 }
