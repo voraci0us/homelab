@@ -1,0 +1,21 @@
+---
+- name: Install the HLS prefetch proxy
+  ansible.builtin.copy:
+    src: hlscache.py
+    dest: /usr/local/bin/hlscache.py
+    mode: "0755"
+  notify: Restart hlscache
+
+- name: Install the hlscache unit
+  ansible.builtin.template:
+    src: hlscache.service.j2
+    dest: /etc/systemd/system/hlscache.service
+    mode: "0644"
+  notify: Restart hlscache
+
+- name: Enable and start hlscache
+  ansible.builtin.systemd:
+    name: hlscache
+    enabled: true
+    state: started
+    daemon_reload: true

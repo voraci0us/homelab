@@ -443,9 +443,11 @@ run is only ~14 samples: judge by repeats, not single runs.
 | cake 10M rtt 25ms, 5M cap (x3) | 21-41 / 132-155 | 1-2 | 0 |
 
 **Correction / later findings (same day):**
-- A stretch of terrible runs (p90 > 1 s even with the shaper at 7 Mbit/s) followed my BBR experiment; a fresh Jellyfin pod
-  made them disappear. I first blamed the ISP for that; the evidence says it was residue from the BBR test, not the uplink
-  (raw UDP to lucy was clean at 16 Mbit/s at the same time). BBR is not used (reverted).
+- A stretch of terrible runs (p90 > 1 s even with the shaper at 7 Mbit/s) followed my BBR experiment and ended after a
+  Jellyfin pod restart; I attributed it to BBR residue. **That attribution is doubtful**: on 2026-12-06 ~22:57 UTC the
+  WAN itself degraded with no stream and almost no traffic from linus (1.1.1.1 ping avg 91 ms, max 2.8 s over 90 s,
+  vs avg 9.5 ms idle earlier), so these episodes are most likely external (ISP / cross-traffic) and the pod restart just
+  coincided with recovery. BBR is not used (reverted).
 - Clean pod, cake 10M: tunnel RTT p90 28-68 ms in 5/5 runs, 0 steady stalls, but 1-2 runs in 5 had a segment of 4.6-8 s.
   11 Mbit/s was worse (p90 78-123 ms); 9 Mbit/s about equal to 10.
 - **ECN helped, but did not settle it.** `net.ipv4.tcp_ecn=1` on lucy (lucy opens the connections to Jellyfin) makes cake on
@@ -478,6 +480,18 @@ RTT p90 < 100 ms held in nearly every run at <= 9M; a lone slow segment (4-9 s, 
 above) still appears in roughly half of the runs. **Chosen and applied:** cake 8 Mbit/s on tailscale0 (NixOS) and
 `RemoteClientBitrateLimit` 4 Mbit/s (Jellyfin `system.xml`, not in git; previous values 10M -> 6M -> 5M -> 4M, backups
 on the volume). Idle WAN ping (no stream): avg 9.5 ms, max 161 ms over 3 min, vs p90 50 / p99 184 ms under a stream.
+
+**HLS prefetch proxy (roles/hlscache, live on lucy since 2026-12-06):** a small stdlib proxy on 127.0.0.1:8099 that Caddy
+routes `/videos/*/hls1/*` and `main|master.m3u8` through (Caddy falls back to Jellyfin directly if it is down). It reads the media
+playlist and fetches the next 6 segments from linus, one at a time, so a hiccup hits a background fetch instead of a
+request the player waits for; the cache key includes the caller's token. Memory is capped (64 MB cache, 200 MB unit)
+because lucy has 949 MB. Findings: with 2 workers each fetch took ~4-5 s (they split the shaper), so use 1 worker; the player
+only benefits once its 30 s buffer is full, so judge with 300 s runs (`WARM=150 lucy/tools/run_goal_test.sh 300 label`).
+Emulator on lucy, steady state: proxy 0.0 s per segment vs ~2.1 s direct. Through the public path from the workstation:
+two 300 s runs passed every criterion (RTT p90 64/50 ms, max segment 3.6/3.7 s, 0 stalls); a third run during a WAN
+degradation episode failed (RTT p90 264 ms, segments to 17 s) and nothing on our side can fix that. Only tested with the
+emulator, not with real Jellyfin clients (TV apps, Range requests): to disable, remove the `@hls` block in
+`roles/caddy/templates/Caddyfile.j2` and run `ansible-playbook site.yml --tags caddy`.
 
 **Applied (reversible):** remote bitrate cap 10 → 5 Mbit/s (`RemoteClientBitrateLimit` in `/config/config/system.xml`,
 backup `system.xml.bak-before-6mbit` on the volume); NixOS `systemd.services.tailscale0-cake`

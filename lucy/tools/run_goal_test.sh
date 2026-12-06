@@ -14,7 +14,7 @@ echo "$JSON" > /tmp/goal_last.json
 CADDY=$(ansible edge -b -m shell -a "grep -h claude-streamtest /var/log/caddy/access.log | tail -n 700" -i lucy/inventory* 2>/dev/null | grep -E '^\{' || true)
 TMPD=$(mktemp -d); printf "%s" "$JSON" > $TMPD/j; printf "%s" "$PROBE" > $TMPD/p; printf "%s" "$CADDY" > $TMPD/c
 python3 -I - "$LABEL" "$TMPD" <<'PY'
-import sys, json, calendar, time
+import sys, json, calendar, time, os
 label, d_ = sys.argv[1], sys.argv[2]
 out = json.load(open(d_ + "/j")); probe = open(d_ + "/p").read(); caddy = open(d_ + "/c").read()
 a, b = out["window_epoch"]
@@ -31,7 +31,7 @@ for line in probe.splitlines():
 def p(v, q):
     v = sorted(v); return v[min(len(v) - 1, int(len(v) * q))] if v else None
 s = out["seg_fetch_s"]
-WARM = 30  # first 30 s is transcoder warm-up / initial buffering, scored separately
+WARM = int(os.environ.get("WARM", "30"))  # seconds of transcoder warm-up / initial buffering, scored separately
 steady = [f for f in out["series"] if f[0] >= WARM]
 sd = sorted(f[1] for f in steady)
 s_p90 = sd[min(len(sd) - 1, int(len(sd) * .9))] if sd else None

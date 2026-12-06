@@ -1,0 +1,6 @@
+---
+- name: Restart hlscache
+  ansible.builtin.systemd:
+    name: hlscache
+    state: restarted
+    daemon_reload: true

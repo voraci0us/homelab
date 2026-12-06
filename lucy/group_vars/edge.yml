@@ -59,3 +59,7 @@ fail2ban_ignoreip_extra: []    # add your home IP here if you ever test with cur
 # --- Textfile collector (roles/alloy): fail2ban + tailscaled metrics for the node exporter ---
 textfile_dir: /var/lib/lucy-textfile
 fail2ban_jail: caddy-scanners
+
+# HLS prefetch proxy (roles/hlscache): Caddy sends HLS segment/playlist requests here.
+hlscache_port: 8099
+hlscache_ahead: 6          # segments (3 s each) fetched ahead of the player

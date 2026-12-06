@@ -9,3 +9,4 @@
     - probe
     - { role: alloy, tags: alloy }
     - { role: fail2ban, tags: fail2ban }
+    - { role: hlscache, tags: hlscache }

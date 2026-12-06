@@ -1,0 +1,26 @@
+[Unit]
+Description=HLS prefetching proxy (lucy -> Jellyfin on linus)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Environment=UPSTREAM_HOST=linus
+Environment=UPSTREAM_PORT={{ jellyfin_upstream.split(':')[1] }}
+Environment=LISTEN_HOST=127.0.0.1
+Environment=LISTEN_PORT={{ hlscache_port }}
+Environment=PREFETCH_AHEAD={{ hlscache_ahead }}
+Environment=HLSCACHE_LOG=1
+Environment=CACHE_MB=64
+Environment=TTL_S=180
+ExecStart=/usr/bin/python3 /usr/local/bin/hlscache.py
+DynamicUser=yes
+Restart=always
+RestartSec=2
+MemoryMax=200M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
