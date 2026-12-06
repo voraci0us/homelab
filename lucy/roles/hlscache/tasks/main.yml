@@ -16,6 +16,6 @@
 - name: Enable and start hlscache
   ansible.builtin.systemd:
     name: hlscache
-    enabled: true
-    state: started
+    enabled: "{{ hlscache_enabled | bool }}"
+    state: "{{ 'started' if hlscache_enabled | bool else 'stopped' }}"
     daemon_reload: true

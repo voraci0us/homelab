@@ -41,6 +41,7 @@
 	# HLS segments/playlists go through the local prefetch proxy (roles/hlscache), which fetches
 	# upcoming segments from linus ahead of the player so a WAN hiccup does not hit a request
 	# the player is waiting for. If the proxy is down Caddy falls back to Jellyfin directly.
+{% if hlscache_enabled | default(true) | bool %}
 	@hls path_regexp hls (?i)^/videos/[^/]+/(hls1?/.*|(main|master)\.m3u8)$
 	handle @hls {
 		reverse_proxy 127.0.0.1:{{ hlscache_port }} {{ jellyfin_upstream }} {
@@ -51,6 +52,7 @@
 			flush_interval -1
 		}
 	}
+{% endif %}
 
 	handle {
 		reverse_proxy {{ jellyfin_upstream }} {

@@ -63,3 +63,4 @@ fail2ban_jail: caddy-scanners
 # HLS prefetch proxy (roles/hlscache): Caddy sends HLS segment/playlist requests here.
 hlscache_port: 8099
 hlscache_ahead: 6          # segments (3 s each) fetched ahead of the player
+hlscache_enabled: false    # off: A/B showed no benefit and it is untested with real clients; true re-enables the Caddy @hls route

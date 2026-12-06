@@ -481,7 +481,7 @@ above) still appears in roughly half of the runs. **Chosen and applied:** cake 8
 `RemoteClientBitrateLimit` 4 Mbit/s (Jellyfin `system.xml`, not in git; previous values 10M -> 6M -> 5M -> 4M, backups
 on the volume). Idle WAN ping (no stream): avg 9.5 ms, max 161 ms over 3 min, vs p90 50 / p99 184 ms under a stream.
 
-**HLS prefetch proxy (roles/hlscache, live on lucy since 2026-12-06):** a small stdlib proxy on 127.0.0.1:8099 that Caddy
+**HLS prefetch proxy (roles/hlscache; built 2026-12-06, now DISABLED, `hlscache_enabled: false`):** a small stdlib proxy on 127.0.0.1:8099 that Caddy
 routes `/videos/*/hls1/*` and `main|master.m3u8` through (Caddy falls back to Jellyfin directly if it is down). It reads the media
 playlist and fetches the next 6 segments from linus, one at a time, so a hiccup hits a background fetch instead of a
 request the player waits for; the cache key includes the caller's token. Memory is capped (64 MB cache, 200 MB unit)
@@ -492,6 +492,15 @@ two 300 s runs passed every criterion (RTT p90 64/50 ms, max segment 3.6/3.7 s, 
 degradation episode failed (RTT p90 264 ms, segments to 17 s) and nothing on our side can fix that. Only tested with the
 emulator, not with real Jellyfin clients (TV apps, Range requests): to disable, remove the `@hls` block in
 `roles/caddy/templates/Caddyfile.j2` and run `ansible-playbook site.yml --tags caddy`.
+
+**Proxy A/B and conclusion (2026-12-06):** interleaved 300 s production-path runs, proxy on/off/on/off, healthy WAN at the
+start of each (idle 1.1.1.1 ping avg 8.6-11.9 ms): all four passed every criterion with and without the proxy (RTT p90
+76/56 ms on vs 48/53 ms off; max segment 3.4/3.2 s on vs 3.8/3.0 s off; 0 stalls). The proxy gave no measurable benefit
+and was only tested with the emulator, so it is off (route removed from Caddy, service stopped). Runs that failed
+(including 3 right after a "healthy" check) coincided with WAN degradation episodes: with no stream and ~20 kbit/s from
+linus, 1.1.1.1 pings averaged 91 ms with a 2.8 s max. **Net status:** with the current setup (cake 8M on tailscale0,
+4 Mbit/s remote cap, ECN on lucy) the goal holds whenever the WAN is healthy (all four A/B runs plus the earlier good
+batches) and fails during external WAN degradation, which only router-side SQM or the ISP can improve.
 
 **Applied (reversible):** remote bitrate cap 10 → 5 Mbit/s (`RemoteClientBitrateLimit` in `/config/config/system.xml`,
 backup `system.xml.bak-before-6mbit` on the volume); NixOS `systemd.services.tailscale0-cake`
