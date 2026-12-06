@@ -11,9 +11,12 @@ sleep 3
 PROBE=$(ansible edge -b -m shell -a "tail -n 150 /var/log/lucy-probe/probe.log" -i lucy/inventory* 2>/dev/null | grep -E '^\{' || true)
 JSON=$(echo "$OUT" | sed -n "/^{/,\$p")
 echo "$JSON" > /tmp/goal_last.json
-python3 -I - "$LABEL" "$JSON" "$PROBE" <<'PY'
+CADDY=$(ansible edge -b -m shell -a "grep -h claude-streamtest /var/log/caddy/access.log | tail -n 700" -i lucy/inventory* 2>/dev/null | grep -E '^\{' || true)
+TMPD=$(mktemp -d); printf "%s" "$JSON" > $TMPD/j; printf "%s" "$PROBE" > $TMPD/p; printf "%s" "$CADDY" > $TMPD/c
+python3 -I - "$LABEL" "$TMPD" <<'PY'
 import sys, json, calendar, time
-label, out, probe = sys.argv[1], json.loads(sys.argv[2]), sys.argv[3]
+label, d_ = sys.argv[1], sys.argv[2]
+out = json.load(open(d_ + "/j")); probe = open(d_ + "/p").read(); caddy = open(d_ + "/c").read()
 a, b = out["window_epoch"]
 rtt, up = [], []
 for line in probe.splitlines():
@@ -41,5 +44,17 @@ ok_seg = s_over == 0
 ok_stall = len(steady_stalls) == 0
 print(f"[{label}] tunnel RTT n={len(rtt)} p50={p(rtt,.5)} p90={p(rtt,.9)} max={max(rtt) if rtt else None} ms  | upstream avg-rtt p90={p(up,.9)}")
 print(f"[{label}] steady(>{WARM}s) segments n={len(steady)} p90={s_p90}s max={s_max}s over4s={s_over} | stalls={len(steady_stalls)} | media {out['avg_media_mbit']} Mbit/s | warmup: {len(warm)} segs, slowest {max([f[1] for f in warm] or [0])}s, total stalls incl. warmup={out['stalls']}")
+cd = []
+for line in caddy.splitlines():
+    try:
+        d = json.loads(line)
+    except ValueError:
+        continue
+    if a + WARM <= d.get("ts", 0) <= b and ".ts" in d["request"]["uri"] and d.get("status") == 200:
+        cd.append(d["duration"])
+cd.sort()
+c_over = sum(1 for x in cd if x > 4)
+print(f"[{label}] CADDY-side steady segments n={len(cd)} p90={cd[int(len(cd)*.9)] if cd else None:.2f}s max={(cd[-1] if cd else 0):.2f}s over4s={c_over}")
 print(f"[{label}] GOAL: rtt_p90<100={ok_rtt}  seg<4s={ok_seg}  no_stalls={ok_stall}  => {'PASS' if ok_rtt and ok_seg and ok_stall else 'FAIL'}")
 PY
+rm -rf "$TMPD"
