@@ -108,6 +108,31 @@
     enable = true;
   };
 
+  # Shape traffic entering the Tailscale tunnel (the Jellyfin stream to the lucy edge) so
+  # bursts cannot fill the home uplink's queue. Without this, tunnel RTT to lucy spiked
+  # to 1-2.5 s during a stream (p90 ~1.2 s); with it, p50 ~20-40 ms. 8 Mbit/s (with a 4 Mbit/s remote stream cap) sits just
+  # under the point where the uplink (~23 Mbit/s up) starts adding latency; rtt matches the
+  # ~15 ms path to lucy. See lucy/TROUBLESHOOTING.md.
+  boot.kernelModules = [ "sch_cake" ];
+  systemd.services.tailscale0-cake = {
+    description = "cake shaper on tailscale0";
+    after = [ "tailscaled.service" ];
+    partOf = [ "tailscaled.service" ];
+    wantedBy = [ "multi-user.target" "tailscaled.service" ];
+    path = [ pkgs.iproute2 ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      for i in $(seq 1 30); do
+        ip link show tailscale0 >/dev/null 2>&1 && break
+        sleep 1
+      done
+      tc qdisc replace dev tailscale0 root cake bandwidth 8Mbit rtt 25ms besteffort
+    '';
+  };
+
   services.k3s = {
     enable = true;
     role = "server";

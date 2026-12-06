@@ -417,3 +417,73 @@ Many parallel small HTTP fetches over the tailnet vs. my single-stream test.
 - [ ] Secrets used during the investigation lived in git-ignored `secrets/`
       (`tailscale`, `linus`). Revoke/rotate the Tailscale key; consider rotating the
       linus password since it was used over automated sessions.
+
+## 2026-12-06: stable remote stream goal (tunnel RTT p90 < 100 ms, segments < 4 s, no stalls)
+
+**Test tooling** (`lucy/tools/`): `stream_test.py` emulates a remote HLS client (PlaybackInfo → master.m3u8 → segments,
+30 s read-ahead, counts stalls); `run_goal_test.sh [secs] [label]` runs it and scores it against the goal using
+`lucy-probe.log` for the same window (first 30 s = transcoder warm-up, scored separately; `MAXBR=` asks for a lower
+bitrate). Needs a Jellyfin API key in `secrets/jellyfin_teststream` (a row named `claude-stream-test` was inserted in
+the `ApiKeys` table of `jellyfin.db`; delete that row to revoke it). Probe samples are ~11 s apart, so p90 over a 150 s
+run is only ~14 samples: judge by repeats, not single runs.
+
+**What we learned**
+- Home uplink: ~23 Mbit/s, clean, no loss, no UDP policing (TCP and paced UDP both tested, with and without Tailscale).
+- Latency rises with load on the *plain* WAN too (public-IP ping: 22/37/58/68/391 ms at 4/8/12/16/20 Mbit/s), so it is
+  not Tailscale; the router answers ICMP itself, so raw pings to linus never see the upload queue.
+- Jellyfin is not the bottleneck (ffmpeg 8x, segments served in <0.5 s from linus itself).
+- Baseline (cap 6 Mbit/s, no shaping): tunnel RTT p50 523 / p90 1230 ms, 7 slow segments, 5 stalls.
+- Shaping the tunnel (cake on `tailscale0`) is what helps; `rtt 25ms` mattered (default 100 ms was far worse); 8 Mbit/s
+  is too tight for a 5-6 Mbit/s stream, 12-14 Mbit/s lets latency back in. cake on `eno1` and BBR did not help.
+
+| setting (150 s runs) | RTT p50 / p90 (ms) | steady slow segs (>4 s) | steady stalls |
+|---|---|---|---|
+| no shaping, 6 Mbit/s cap | 523 / 1230 | 7 | 5 |
+| cake 14M default rtt | 71 / 178-269 | 5-10 | 3-4 |
+| cake 10M rtt 25ms, 5M cap (x3) | 21-41 / 132-155 | 1-2 | 0 |
+
+**Correction / later findings (same day):**
+- A stretch of terrible runs (p90 > 1 s even with the shaper at 7 Mbit/s) followed my BBR experiment; a fresh Jellyfin pod
+  made them disappear. I first blamed the ISP for that; the evidence says it was residue from the BBR test, not the uplink
+  (raw UDP to lucy was clean at 16 Mbit/s at the same time). BBR is not used (reverted).
+- Clean pod, cake 10M: tunnel RTT p90 28-68 ms in 5/5 runs, 0 steady stalls, but 1-2 runs in 5 had a segment of 4.6-8 s.
+  11 Mbit/s was worse (p90 78-123 ms); 9 Mbit/s about equal to 10.
+- **ECN helped, but did not settle it.** `net.ipv4.tcp_ecn=1` on lucy (lucy opens the connections to Jellyfin) makes cake on
+  linus mark packets instead of dropping them (cake `marks` went 0 -> 1070, drops flat). The first 3 runs passed every
+  criterion (RTT p90 37/38/45 ms, 0 segments over 4 s, 0 stalls) but the next 3 did not (p90 111/37/124 ms, 1-4
+  segments over 4 s), so ECN + cake 10M passes roughly half the runs; run-to-run and time-of-day variance is large.
+  Steady-state stalls were 0 in every run since the shaper went in. Persisted in `lucy/roles/base`
+  (`/etc/sysctl.d/90-lucy-ecn.conf`, `ansible-playbook site.yml --tags sysctl`).
+
+**Where the remaining spikes come from (diagnostic run with parallel pings):** the router is not the problem (LAN ping to
+192.168.8.1 stayed at 1 ms for the whole run). Pings to 1.1.1.1 outside the tunnel (small, unshaped) still spiked to
+100-280 ms (p99 184 ms), lined up with the slow segments, and did so even while the tunnel was sending only 3.5-5 Mbit/s,
+well under the 10 Mbit/s cap. So the hiccups are in the modem/ISP path beyond the router and are independent of our
+shaping; slow segments (4-5 s) are TCP recovering from them. Also tried and not clearly helpful:
+`tcp_slow_start_after_idle=0` in the pod (RTT p90 45/56/63 ms but 0/2/1 segments over 4 s; reverted), BBR (worse), cake on
+`eno1`. Only an upstream fix (SQM on the router, or ISP) can remove these hiccups.
+
+**Final tuning sweep (clean pod, ECN on, 3 x 150 s each):**
+
+| shaper / stream cap | RTT p90 (ms) | runs with a segment >4 s | steady stalls |
+|---|---|---|---|
+| 10M / 5M (x5, then 3 more) | 28-124 | 5 of 8 | 0 |
+| 9M / 5M | 88, 29, 31 | 1 of 3 | 0 |
+| 8M / 5M | 56, 41, 24 | 1 of 3 | 1 run |
+| 8M / 4M | 51, 28, 54 | 1 of 3 | 0 |
+| 7M / 4M | 50, 37, 52 | 2 of 3 | 0 |
+| **8M / 4M, persisted (final)** | 91, 57, 30 | 2 of 3 (9.2 s and 6.5 s outliers) | 1 run |
+
+RTT p90 < 100 ms held in nearly every run at <= 9M; a lone slow segment (4-9 s, from WAN hiccups beyond the router, see
+above) still appears in roughly half of the runs. **Chosen and applied:** cake 8 Mbit/s on tailscale0 (NixOS) and
+`RemoteClientBitrateLimit` 4 Mbit/s (Jellyfin `system.xml`, not in git; previous values 10M -> 6M -> 5M -> 4M, backups
+on the volume). Idle WAN ping (no stream): avg 9.5 ms, max 161 ms over 3 min, vs p90 50 / p99 184 ms under a stream.
+
+**Applied (reversible):** remote bitrate cap 10 → 5 Mbit/s (`RemoteClientBitrateLimit` in `/config/config/system.xml`,
+backup `system.xml.bak-before-6mbit` on the volume); NixOS `systemd.services.tailscale0-cake`
+(`tc qdisc replace dev tailscale0 root cake bandwidth 10Mbit rtt 25ms besteffort`).
+
+**Status: goal NOT reliably met** (cake 8M + 4 Mbit/s cap + ECN: roughly half of runs pass; RTT p90 28-124 ms, 0-4 segments
+over 4 s per run, 0 steady stalls). Leading suspect for the rest is queueing/cross-traffic beyond linus. Next lever:
+SQM on the GL.iNet Beryl AX (router password in `secrets/router` was rejected, so untested). Retest at different
+times of day with `lucy/tools/run_goal_test.sh 150 label`.
