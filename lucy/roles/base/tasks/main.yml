@@ -69,3 +69,15 @@
 - name: Enable ufw
   community.general.ufw:
     state: enabled
+
+- name: Ask for ECN on outgoing TCP (lets the cake shaper on linus mark instead of drop)
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-lucy-ecn.conf
+    mode: "0644"
+    content: |
+      # lucy opens the TCP connections to Jellyfin on linus. With ECN negotiated, the cake
+      # shaper on linus's tailscale0 marks packets instead of dropping them, which removed
+      # the multi-second retransmit stalls on single segments (see TROUBLESHOOTING.md).
+      net.ipv4.tcp_ecn = 1
+  notify: Apply sysctl
+  tags: [sysctl]

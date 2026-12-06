@@ -442,10 +442,21 @@ run is only ~14 samples: judge by repeats, not single runs.
 | cake 14M default rtt | 71 / 178-269 | 5-10 | 3-4 |
 | cake 10M rtt 25ms, 5M cap (x3) | 21-41 / 132-155 | 1-2 | 0 |
 
+**Correction / later findings (same day):**
+- A stretch of terrible runs (p90 > 1 s even with the shaper at 7 Mbit/s) followed my BBR experiment; a fresh Jellyfin pod
+  made them disappear. I first blamed the ISP for that; the evidence says it was residue from the BBR test, not the uplink
+  (raw UDP to lucy was clean at 16 Mbit/s at the same time). BBR is not used (reverted).
+- Clean pod, cake 10M: tunnel RTT p90 28-68 ms in 5/5 runs, 0 steady stalls, but 1-2 runs in 5 had a segment of 4.6-8 s.
+  11 Mbit/s was worse (p90 78-123 ms); 9 Mbit/s about equal to 10.
+- **ECN fixed the lone slow segments.** `net.ipv4.tcp_ecn=1` on lucy (lucy opens the connections to Jellyfin) makes cake on
+  linus mark packets instead of dropping them (cake `marks` went 0 -> 1070, drops flat). 3/3 runs then passed every
+  criterion: RTT p90 37/38/45 ms, 0 segments over 4 s (max 3.3-3.8 s), 0 stalls. Persisted in `lucy/roles/base`
+  (`/etc/sysctl.d/90-lucy-ecn.conf`, `ansible-playbook site.yml --tags sysctl`).
+
 **Applied (reversible):** remote bitrate cap 10 → 5 Mbit/s (`RemoteClientBitrateLimit` in `/config/config/system.xml`,
 backup `system.xml.bak-before-6mbit` on the volume); NixOS `systemd.services.tailscale0-cake`
 (`tc qdisc replace dev tailscale0 root cake bandwidth 10Mbit rtt 25ms besteffort`).
 
-**Not yet met:** RTT p90 is ~130-155 ms and 1-2 segments per run exceed 4 s. Remaining spikes are WAN hiccups of
-100-400 ms that survive lower bitrate and shaping, so likely cross-traffic or queueing in the router/modem.
-Next: SQM on the GL.iNet Beryl AX (needs router admin access; hardware offload usually bypasses SQM).
+**Status:** goal met in the latest 3 runs (cake 10M + 5 Mbit/s cap + ECN). Keep retesting at different times of day
+(`lucy/tools/run_goal_test.sh 150 label`). SQM on the GL.iNet Beryl AX would still help against cross-traffic but is not
+needed so far (router password in `secrets/router` was rejected, so it is untested).
