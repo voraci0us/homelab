@@ -417,3 +417,35 @@ Many parallel small HTTP fetches over the tailnet vs. my single-stream test.
 - [ ] Secrets used during the investigation lived in git-ignored `secrets/`
       (`tailscale`, `linus`). Revoke/rotate the Tailscale key; consider rotating the
       linus password since it was used over automated sessions.
+
+## 2026-12-06: stable remote stream goal (tunnel RTT p90 < 100 ms, segments < 4 s, no stalls)
+
+**Test tooling** (`lucy/tools/`): `stream_test.py` emulates a remote HLS client (PlaybackInfo → master.m3u8 → segments,
+30 s read-ahead, counts stalls); `run_goal_test.sh [secs] [label]` runs it and scores it against the goal using
+`lucy-probe.log` for the same window (first 30 s = transcoder warm-up, scored separately; `MAXBR=` asks for a lower
+bitrate). Needs a Jellyfin API key in `secrets/jellyfin_teststream` (a row named `claude-stream-test` was inserted in
+the `ApiKeys` table of `jellyfin.db`; delete that row to revoke it). Probe samples are ~11 s apart, so p90 over a 150 s
+run is only ~14 samples: judge by repeats, not single runs.
+
+**What we learned**
+- Home uplink: ~23 Mbit/s, clean, no loss, no UDP policing (TCP and paced UDP both tested, with and without Tailscale).
+- Latency rises with load on the *plain* WAN too (public-IP ping: 22/37/58/68/391 ms at 4/8/12/16/20 Mbit/s), so it is
+  not Tailscale; the router answers ICMP itself, so raw pings to linus never see the upload queue.
+- Jellyfin is not the bottleneck (ffmpeg 8x, segments served in <0.5 s from linus itself).
+- Baseline (cap 6 Mbit/s, no shaping): tunnel RTT p50 523 / p90 1230 ms, 7 slow segments, 5 stalls.
+- Shaping the tunnel (cake on `tailscale0`) is what helps; `rtt 25ms` mattered (default 100 ms was far worse); 8 Mbit/s
+  is too tight for a 5-6 Mbit/s stream, 12-14 Mbit/s lets latency back in. cake on `eno1` and BBR did not help.
+
+| setting (150 s runs) | RTT p50 / p90 (ms) | steady slow segs (>4 s) | steady stalls |
+|---|---|---|---|
+| no shaping, 6 Mbit/s cap | 523 / 1230 | 7 | 5 |
+| cake 14M default rtt | 71 / 178-269 | 5-10 | 3-4 |
+| cake 10M rtt 25ms, 5M cap (x3) | 21-41 / 132-155 | 1-2 | 0 |
+
+**Applied (reversible):** remote bitrate cap 10 → 5 Mbit/s (`RemoteClientBitrateLimit` in `/config/config/system.xml`,
+backup `system.xml.bak-before-6mbit` on the volume); NixOS `systemd.services.tailscale0-cake`
+(`tc qdisc replace dev tailscale0 root cake bandwidth 10Mbit rtt 25ms besteffort`).
+
+**Not yet met:** RTT p90 is ~130-155 ms and 1-2 segments per run exceed 4 s. Remaining spikes are WAN hiccups of
+100-400 ms that survive lower bitrate and shaping, so likely cross-traffic or queueing in the router/modem.
+Next: SQM on the GL.iNet Beryl AX (needs router admin access; hardware offload usually bypasses SQM).
