@@ -455,6 +455,14 @@ run is only ~14 samples: judge by repeats, not single runs.
   Steady-state stalls were 0 in every run since the shaper went in. Persisted in `lucy/roles/base`
   (`/etc/sysctl.d/90-lucy-ecn.conf`, `ansible-playbook site.yml --tags sysctl`).
 
+**Where the remaining spikes come from (diagnostic run with parallel pings):** the router is not the problem (LAN ping to
+192.168.8.1 stayed at 1 ms for the whole run). Pings to 1.1.1.1 outside the tunnel (small, unshaped) still spiked to
+100-280 ms (p99 184 ms), lined up with the slow segments, and did so even while the tunnel was sending only 3.5-5 Mbit/s,
+well under the 10 Mbit/s cap. So the hiccups are in the modem/ISP path beyond the router and are independent of our
+shaping; slow segments (4-5 s) are TCP recovering from them. Also tried and not clearly helpful:
+`tcp_slow_start_after_idle=0` in the pod (RTT p90 45/56/63 ms but 0/2/1 segments over 4 s; reverted), BBR (worse), cake on
+`eno1`. Only an upstream fix (SQM on the router, or ISP) can remove these hiccups.
+
 **Applied (reversible):** remote bitrate cap 10 → 5 Mbit/s (`RemoteClientBitrateLimit` in `/config/config/system.xml`,
 backup `system.xml.bak-before-6mbit` on the volume); NixOS `systemd.services.tailscale0-cake`
 (`tc qdisc replace dev tailscale0 root cake bandwidth 10Mbit rtt 25ms besteffort`).
