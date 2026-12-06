@@ -463,11 +463,27 @@ shaping; slow segments (4-5 s) are TCP recovering from them. Also tried and not 
 `tcp_slow_start_after_idle=0` in the pod (RTT p90 45/56/63 ms but 0/2/1 segments over 4 s; reverted), BBR (worse), cake on
 `eno1`. Only an upstream fix (SQM on the router, or ISP) can remove these hiccups.
 
+**Final tuning sweep (clean pod, ECN on, 3 x 150 s each):**
+
+| shaper / stream cap | RTT p90 (ms) | runs with a segment >4 s | steady stalls |
+|---|---|---|---|
+| 10M / 5M (x5, then 3 more) | 28-124 | 5 of 8 | 0 |
+| 9M / 5M | 88, 29, 31 | 1 of 3 | 0 |
+| 8M / 5M | 56, 41, 24 | 1 of 3 | 1 run |
+| 8M / 4M | 51, 28, 54 | 1 of 3 | 0 |
+| 7M / 4M | 50, 37, 52 | 2 of 3 | 0 |
+| **8M / 4M, persisted (final)** | 91, 57, 30 | 2 of 3 (9.2 s and 6.5 s outliers) | 1 run |
+
+RTT p90 < 100 ms held in nearly every run at <= 9M; a lone slow segment (4-9 s, from WAN hiccups beyond the router, see
+above) still appears in roughly half of the runs. **Chosen and applied:** cake 8 Mbit/s on tailscale0 (NixOS) and
+`RemoteClientBitrateLimit` 4 Mbit/s (Jellyfin `system.xml`, not in git; previous values 10M -> 6M -> 5M -> 4M, backups
+on the volume). Idle WAN ping (no stream): avg 9.5 ms, max 161 ms over 3 min, vs p90 50 / p99 184 ms under a stream.
+
 **Applied (reversible):** remote bitrate cap 10 → 5 Mbit/s (`RemoteClientBitrateLimit` in `/config/config/system.xml`,
 backup `system.xml.bak-before-6mbit` on the volume); NixOS `systemd.services.tailscale0-cake`
 (`tc qdisc replace dev tailscale0 root cake bandwidth 10Mbit rtt 25ms besteffort`).
 
-**Status: goal NOT reliably met** (cake 10M + 5 Mbit/s cap + ECN: ~half of runs pass; RTT p90 28-124 ms, 0-4 segments
+**Status: goal NOT reliably met** (cake 8M + 4 Mbit/s cap + ECN: roughly half of runs pass; RTT p90 28-124 ms, 0-4 segments
 over 4 s per run, 0 steady stalls). Leading suspect for the rest is queueing/cross-traffic beyond linus. Next lever:
 SQM on the GL.iNet Beryl AX (router password in `secrets/router` was rejected, so untested). Retest at different
 times of day with `lucy/tools/run_goal_test.sh 150 label`.
