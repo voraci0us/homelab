@@ -110,7 +110,7 @@
 
   # Shape traffic entering the Tailscale tunnel (the Jellyfin stream to the lucy edge) so
   # bursts cannot fill the home uplink's queue. Without this, tunnel RTT to lucy spiked
-  # to 1-2.5 s during a stream (p90 ~1.2 s); with it, p50 ~20-40 ms. 10 Mbit/s sits just
+  # to 1-2.5 s during a stream (p90 ~1.2 s); with it, p50 ~20-40 ms. 8 Mbit/s (with a 4 Mbit/s remote stream cap) sits just
   # under the point where the uplink (~23 Mbit/s up) starts adding latency; rtt matches the
   # ~15 ms path to lucy. See lucy/TROUBLESHOOTING.md.
   boot.kernelModules = [ "sch_cake" ];
@@ -129,7 +129,7 @@
         ip link show tailscale0 >/dev/null 2>&1 && break
         sleep 1
       done
-      tc qdisc replace dev tailscale0 root cake bandwidth 10Mbit rtt 25ms besteffort
+      tc qdisc replace dev tailscale0 root cake bandwidth 8Mbit rtt 25ms besteffort
     '';
   };
 
